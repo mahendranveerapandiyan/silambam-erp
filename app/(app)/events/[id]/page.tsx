@@ -98,8 +98,10 @@ export default async function EventPage({ params, searchParams }: { params: Prom
     const flows = (await sql`select f.id, f.name, f.flow_kind, g.name game from game_flow f join game_type g on g.id = f.game_type_id
       where g.enterprise_id = ${u.enterpriseId} and f.active_flag = 'Y' and g.active_flag = 'Y' order by g.display_seq, f.id`).map((f) => ({ value: String(f.id), label: `${f.game} – ${f.name}` }));
     const cats = (await sql`select id, name from competition_category where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' order by name`).map((c) => ({ value: String(c.id), label: c.name }));
-    const temps = (await sql`select t.id, t.name, (select coalesce(sum(weight_pct), 0)::float from evaluation_section s where s.template_id = t.id) w from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and t.active_flag = 'Y' order by t.name`)
-      .map((t) => ({ value: String(t.id), label: `${t.name} (total ${t.w})` }));
+    const temps = (await sql`select t.id, t.name, (select name from game_type g where g.id = t.game_type_id) game, (select name from game_flow f where f.id = t.game_flow_id) flow,
+        (select coalesce(sum(weight_pct), 0)::float from evaluation_section s where s.template_id = t.id) w
+      from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and t.template_kind = 'EVENT' and t.active_flag = 'Y' order by game, t.name`)
+      .map((t) => ({ value: String(t.id), label: `${t.game ?? '—'}${t.flow ? ` (${t.flow})` : ''} – ${t.name} (total ${t.w})` }));
     const statusColor: Record<string, string> = { REGISTRATION: 'blue', SCORING: 'amber', FIXTURES: 'purple', COMPLETED: 'green' };
     const statusText: Record<string, string> = { REGISTRATION: 'Registration', SCORING: 'Evaluating', FIXTURES: 'Fights', COMPLETED: 'Completed' };
     return (

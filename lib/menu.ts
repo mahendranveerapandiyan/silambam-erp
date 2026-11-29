@@ -88,6 +88,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { label: 'Events & Tournaments', href: '/events', priv: 'CD_EVENT_SETUP_PRV|CD_EVENT_PARTICIPANT_PRV' },
       { label: 'Game Types & Flows', href: '/events/games', priv: 'CD_GAME_SETUP_PRV' },
+      { label: 'Event Evaluation Templates', href: '/events/templates', priv: 'CD_GAME_SETUP_PRV' },
       { label: 'Competition Categories', href: '/events/categories', priv: 'CD_GAME_SETUP_PRV' },
     ],
   },

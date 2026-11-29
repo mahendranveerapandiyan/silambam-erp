@@ -1,36 +1,58 @@
 'use server';
 import { sql, type Row } from '@/lib/db';
-import { requirePriv } from '@/lib/auth';
+import { requirePriv, can, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 
-const PRIV = 'CD_EVALUATION_TEMPLATE_PRV';
+/** Exam templates: Exams › Evaluation Templates; event templates: Events › Event Evaluation Templates. */
+const PRIV = ['CD_EVALUATION_TEMPLATE_PRV', 'CD_GAME_SETUP_PRV'];
+const privOf = (kind: string) => (kind === 'EVENT' ? 'CD_GAME_SETUP_PRV' : 'CD_EVALUATION_TEMPLATE_PRV');
+const baseOf = (kind: string) => (kind === 'EVENT' ? '/events/templates' : '/exams/templates');
 
-async function load(enterpriseId: string, id: string) {
+async function load(u: SessionUser | string, id: string) {
+  const enterpriseId = typeof u === 'string' ? u : u.enterpriseId;
   const [t] = await sql`select * from evaluation_template where id = ${id} and enterprise_id = ${enterpriseId}`;
   if (!t) throw new Error('Template not found');
+  if (typeof u !== 'string' && !can(u, privOf(t.template_kind), 'WRITE')) throw new Error('You cannot change this template');
   return t;
 }
 async function noRatings(t: Row) {
   const [r] = await sql`select count(distinct e.id)::int n, string_agg(distinct e.name, ', ') names from exam_section_rating x
     join evaluation_section s on s.id = x.section_id join exam_candidate c on c.id = x.candidate_id join exam e on e.id = c.exam_id where s.template_id = ${t.id}`;
   if (r.n) throw new Error(`Ratings have already been entered with ${t.name} (${r.names}) – its sections can no longer be changed. Copy it to a new template instead.`);
+  const [ev] = await sql`select count(distinct c.id)::int n, string_agg(distinct c.name, ', ') names from event_entry_score x
+    join evaluation_section s on s.id = x.section_id join event_entry e on e.id = x.entry_id join event_competition c on c.id = e.competition_id where s.template_id = ${t.id}`;
+  if (ev.n) throw new Error(`Judges have already scored with ${t.name} (${ev.names}) – its sections can no longer be changed. Copy it to a new template instead.`);
 }
 
 export async function saveTemplate(id: string | null, fd: FormData) {
   const u = await requirePriv(PRIV, 'WRITE');
-  await act(backOf(fd, '/exams/templates'), async () => {
+  const kind = fd.get('template_kind') === 'EVENT' ? 'EVENT' : 'EXAM';
+  await act(backOf(fd, baseOf(kind)), async () => {
+    if (!can(u, privOf(kind), 'WRITE')) throw new Error('You cannot change these templates');
     const o = formObj(fd);
     if (!o.code || !o.name) throw new Error('Code and name are required');
     const code = o.code.toUpperCase().replace(/\s+/g, '_');
     const [dup] = await sql`select 1 from evaluation_template where enterprise_id = ${u.enterpriseId} and code = ${code} and id <> ${id ?? 0}`;
     if (dup) throw new Error(`Template code ${code} already exists`);
-    const v = { code, name: o.name, description: o.description, active_flag: o.active_flag === 'N' ? 'N' : 'Y' };
+    const v: Record<string, unknown> = { code, name: o.name, description: o.description, active_flag: o.active_flag === 'N' ? 'N' : 'Y' };
+    if (kind === 'EVENT') {
+      if (!o.game_type_id) throw new Error('Choose the game type');
+      const [g] = await sql`select 1 from game_type where id = ${o.game_type_id} and enterprise_id = ${u.enterpriseId}`;
+      if (!g) throw new Error('Game type not found');
+      if (o.game_flow_id) {
+        const [f] = await sql`select name, flow_kind from game_flow where id = ${o.game_flow_id} and game_type_id = ${o.game_type_id}`;
+        if (!f) throw new Error('That flow does not belong to the chosen game');
+        if (f.flow_kind === 'FIGHT') throw new Error(`${f.name} is decided by fights only – choose an individual flow`);
+      }
+      Object.assign(v, { game_type_id: o.game_type_id, game_flow_id: o.game_flow_id });
+    }
     if (id) {
-      await load(u.enterpriseId, id);
+      const cur = await load(u, id);
+      if (cur.template_kind !== kind) throw new Error('Template not found');
       await sql`update evaluation_template set ${sql({ ...v, last_updated_by: u.username, last_update_date: new Date() })} where id = ${id}`;
       return { msg: `${o.name} evaluation template has been updated.` };
     }
-    const [t] = await sql`insert into evaluation_template ${sql({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })} returning id`;
+    const [t] = await sql`insert into evaluation_template ${sql({ ...v, template_kind: kind, enterprise_id: u.enterpriseId, created_by: u.username })} returning id`;
     if (o.copy_from) {
       await load(u.enterpriseId, o.copy_from);
       await sql.begin(async (tx) => {
@@ -41,25 +63,29 @@ export async function saveTemplate(id: string | null, fd: FormData) {
         }
       });
     }
-    return { to: `/exams/templates?edit=${t.id}`, msg: `${o.name} evaluation template has been created. Now add its sections.` };
+    return { to: `${baseOf(kind)}?edit=${t.id}`, msg: `${o.name} ${kind === 'EVENT' ? 'event ' : ''}evaluation template has been created. Now add its sections.` };
   });
 }
 
 export async function deleteTemplate(id: string, fd: FormData) {
   const u = await requirePriv(PRIV, 'WRITE');
   await act(backOf(fd, '/exams/templates'), async () => {
-    const t = await load(u.enterpriseId, id);
-    const [e] = await sql`select count(*)::int n, string_agg(name, ', ') names from exam where evaluation_template_id = ${id}`;
-    if (e.n) throw new Error(`${t.name} is used by ${e.n} exam(s): ${e.names}. Make it inactive instead.`);
+    const t = await load(u, id);
+    const [e] = await sql`select count(distinct es.exam_id)::int n from exam_subject es left join exam_subject_component c on c.exam_subject_id = es.id
+      where es.evaluation_template_id = ${id} or c.evaluation_template_id = ${id}`;
+    if (e.n) throw new Error(`${t.name} is used by ${e.n} exam(s). Make it inactive instead.`);
+    const [c] = await sql`select count(*)::int n, string_agg(name, ', ') names from event_competition where evaluation_template_id = ${id}`;
+    if (c.n) throw new Error(`${t.name} is used by ${c.n} competition(s): ${c.names}. Make it inactive instead.`);
+    await sql`update game_flow set evaluation_template_id = null where evaluation_template_id = ${id}`;
     await sql`delete from evaluation_template where id = ${id}`;
-    return { to: '/exams/templates', msg: `${t.name} evaluation template has been deleted.` };
+    return { to: baseOf(t.template_kind), msg: `${t.name} evaluation template has been deleted.` };
   });
 }
 
 export async function saveSection(templateId: string, secId: string | null, fd: FormData) {
   const u = await requirePriv(PRIV, 'WRITE');
   await act(backOf(fd), async () => {
-    const t = await load(u.enterpriseId, templateId);
+    const t = await load(u, templateId);
     await noRatings(t);
     const o = formObj(fd);
     if (o._delete && secId) {
@@ -91,7 +117,7 @@ export async function saveSection(templateId: string, secId: string | null, fd: 
 export async function deleteSection(templateId: string, secId: string, fd: FormData) {
   const u = await requirePriv(PRIV, 'WRITE');
   await act(backOf(fd), async () => {
-    const t = await load(u.enterpriseId, templateId);
+    const t = await load(u, templateId);
     await noRatings(t);
     const [s] = await sql`delete from evaluation_section where id = ${secId} and template_id = ${templateId} returning name`;
     return { msg: `${s?.name ?? 'The section'} section has been deleted.` };
@@ -102,7 +128,7 @@ export async function deleteSection(templateId: string, secId: string, fd: FormD
 export async function saveSectionValue(templateId: string, sectionId: string, valueId: string | null, fd: FormData) {
   const u = await requirePriv(PRIV, 'WRITE');
   await act(backOf(fd), async () => {
-    const t = await load(u.enterpriseId, templateId);
+    const t = await load(u, templateId);
     await noRatings(t);
     const [sec] = await sql`select * from evaluation_section where id = ${sectionId} and template_id = ${templateId}`;
     if (!sec) throw new Error('Section not found');

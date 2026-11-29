@@ -14,8 +14,11 @@ export default async function Games({ searchParams }: { searchParams: SP }) {
   const games = await sql`select g.*, (select count(*) from game_flow f where f.game_type_id = g.id)::int flows from game_type g where g.enterprise_id = ${u.enterpriseId} order by g.display_seq, g.name`;
   const game = games.find((g) => String(g.id) === one(sp.game)) ?? games[0];
   const flows = game ? await sql`select f.*, (select name from evaluation_template t where t.id = f.evaluation_template_id) template_name from game_flow f where f.game_type_id = ${game.id} order by f.id` : [];
-  const templates = (await sql`select t.id, t.name, (select coalesce(sum(weight_pct), 0)::float from evaluation_section s where s.template_id = t.id) w from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and t.active_flag = 'Y' order by t.name`)
-    .map((t) => ({ value: String(t.id), label: `${t.name} (total ${t.w})` }));
+  // event templates of this game (for this flow, or for any flow of the game)
+  const templates = game ? (await sql`select t.id, t.name, t.game_flow_id, (select coalesce(sum(weight_pct), 0)::float from evaluation_section s where s.template_id = t.id) w
+      from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and t.template_kind = 'EVENT' and t.active_flag = 'Y' and t.game_type_id = ${game.id} order by t.name`)
+    .filter((t) => !t.game_flow_id || String(t.game_flow_id) === one(sp.flow))
+    .map((t) => ({ value: String(t.id), label: `${t.name} (total ${t.w})` })) : [];
   const edit = flows.find((f) => String(f.id) === one(sp.flow));
   const back = here('/events/games', sp);
   const kindLabel = (k: string) => FLOW_KINDS.find((x) => x[0] === k)?.[1] ?? k;
@@ -81,7 +84,7 @@ export default async function Games({ searchParams }: { searchParams: SP }) {
                   </Field>
                   <Field label="Active"><select name="active_flag" defaultValue={e.active_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
                   <div data-show-for-flow_kind="INDIVIDUAL,INDIVIDUAL_FIGHT" className="lg:col-span-2">
-                    <Field label="Default Evaluation Template" help="Sections and criteria the judges score (can be changed per competition)"><Select name="evaluation_template_id" options={templates} value={e.evaluation_template_id ? String(e.evaluation_template_id) : ''} empty="— Choose per competition —" /></Field>
+                    <Field label="Default Evaluation Template" help={`Event templates of ${game.name} – Events › Event Evaluation Templates`}><Select name="evaluation_template_id" options={templates} value={e.evaluation_template_id ? String(e.evaluation_template_id) : ''} empty="— Choose per competition —" /></Field>
                   </div>
                   <div data-show-for-flow_kind="INDIVIDUAL,INDIVIDUAL_FIGHT" className="grid gap-3 sm:grid-cols-3 lg:col-span-4">
                     <Field label="Perform for at least (min:sec)" help="Empty = no minimum"><input name="perform_min" defaultValue={fmtSeconds(e.perform_min_seconds)} placeholder="e.g. 1:30" className="input" /></Field>

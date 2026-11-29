@@ -36,6 +36,12 @@ export async function saveCompetition(eventId: string, compId: string | null, fd
     const [cat] = o.category_id ? await sql`select * from competition_category where id = ${o.category_id} and enterprise_id = ${u.enterpriseId}` : [];
     const template = hasIndividual(f.flow_kind) ? (o.evaluation_template_id ?? f.evaluation_template_id) : null;
     if (hasIndividual(f.flow_kind) && !template) throw new Error(`${f.name} needs an evaluation template – choose one`);
+    if (template) {
+      const [tp] = await sql`select * from evaluation_template where id = ${template} and enterprise_id = ${u.enterpriseId}`;
+      if (!tp || tp.template_kind !== 'EVENT') throw new Error('Choose an event evaluation template (Events › Event Evaluation Templates)');
+      if (String(tp.game_type_id) !== String(f.game_type_id)) throw new Error(`${tp.name} is a template for another game – choose one of ${f.game_name}`);
+      if (tp.game_flow_id && String(tp.game_flow_id) !== String(f.id)) throw new Error(`${tp.name} is for another flow of ${f.game_name}`);
+    }
     const v = {
       game_flow_id: f.id, category_id: o.category_id, evaluation_template_id: template,
       name: o.name ?? `${f.game_name} – ${f.name}${cat ? ` – ${cat.name}` : ''}`,

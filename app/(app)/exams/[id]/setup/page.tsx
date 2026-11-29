@@ -205,7 +205,7 @@ export default async function ExamSetup({ params, searchParams }: { params: Prom
     if (!grades.length) return <div className="card muted">Choose the grades first (stop 2).</div>;
     const subs = await examSubjects(id);
     if (!subs.length) return <div className="card muted">Add the subjects first (stop 4).</div>;
-    const temps = await sql`select t.* from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and (t.active_flag = 'Y'
+    const temps = await sql`select t.* from evaluation_template t where t.enterprise_id = ${u.enterpriseId} and t.template_kind = 'EXAM' and (t.active_flag = 'Y'
       or t.id in (select evaluation_template_id from exam_subject where exam_id = ${id})
       or t.id in (select c.evaluation_template_id from exam_subject_component c join exam_subject es on es.id = c.exam_subject_id where es.exam_id = ${id})) order by t.name`;
     const secs = new Map<string, Awaited<ReturnType<typeof templateSections>>>();
