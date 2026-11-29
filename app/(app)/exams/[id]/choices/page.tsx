@@ -12,7 +12,7 @@ import { saveSubjectChoices } from '../../actions';
 
 /** Optional subjects each student chooses (decided during the exam days). */
 export default async function SubjectChoices({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
-  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV'], 'READ');
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
   const { id } = await params;
   const sp = await searchParams;
   const [exam] = await sql`select e.*, y.name ay_name from exam e join academic_year y on y.id = e.academic_year_id where e.id = ${id} and e.enterprise_id = ${u.enterpriseId}`;
@@ -41,7 +41,7 @@ export default async function SubjectChoices({ params, searchParams }: { params:
     .map((r) => `${r.candidate_id}_${r.exam_subject_id}`));
   const marked = new Set((cands.length ? await sql`select candidate_id, exam_subject_id from exam_mark where candidate_id in ${sql(cands.map((c) => c.id))} and (marks is not null or absent_flag = 'Y')` : [])
     .map((r) => `${r.candidate_id}_${r.exam_subject_id}`));
-  const canEdit = (admin || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE')) && !['DRAFT', 'CANCELLED'].includes(exam.status_code);
+  const canEdit = (admin || examiner || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE')) && !['DRAFT', 'CANCELLED'].includes(exam.status_code);
   const done = cands.filter((c) => opt.filter((x) => chosen.has(`${c.id}_${x.id}`)).length === need).length;
 
   return (

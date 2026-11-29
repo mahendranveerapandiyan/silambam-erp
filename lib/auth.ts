@@ -56,8 +56,14 @@ export async function loadUserById(userId: string): Promise<SessionUser | null> 
     from user_role ur join app_role ar on ar.code = ur.role_code and ar.active_flag = 'Y'
     join role_privilege rp on rp.role_code = ur.role_code
     where ur.user_id = ${u.id} group by 1`;
+  const privs: Record<string, number> = Object.fromEntries(pr.filter((r) => r.lvl > 0).map((r) => [r.privilege_code, r.lvl]));
+  // assigned as an examiner of a live exam → may open those exams and enter marks for their grades
+  if (u.person_id) {
+    const [ex] = await sql`select 1 from exam_examiner x join exam e on e.id = x.exam_id where x.person_id = ${u.person_id} and e.status_code not in ('CANCELLED', 'DRAFT') limit 1`;
+    if (ex) privs.CD_EXAM_EXAMINER = 3;
+  }
   return {
-    privs: Object.fromEntries(pr.filter((r) => r.lvl > 0).map((r) => [r.privilege_code, r.lvl])),
+    privs,
     id: u.id,
     username: u.username,
     displayName: u.display_name,

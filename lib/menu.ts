@@ -76,7 +76,7 @@ export const MENU: MenuGroup[] = [
   {
     label: 'Exams',
     items: [
-      { label: 'Exams', href: '/exams', priv: 'CD_EXAM_SETUP_PRV|CD_EXAM_CANDIDATE_PRV' },
+      { label: 'Exams', href: '/exams', priv: 'CD_EXAM_SETUP_PRV|CD_EXAM_CANDIDATE_PRV|CD_EXAM_EXAMINER' },
       { label: 'Create Exam', href: '/exams/new', priv: 'CD_EXAM_SETUP_PRV|CD_CLASS_ASSESSMENT_PRV' },
       { label: 'Evaluation Templates', href: '/exams/templates', priv: 'CD_EVALUATION_TEMPLATE_PRV' },
       { label: 'Grading Ranges', href: '/exams/grading', priv: 'CD_GRADING_RANGE_PRV' },

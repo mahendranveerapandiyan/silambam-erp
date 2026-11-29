@@ -73,7 +73,7 @@ export async function removeCandidate(examId: string, candidateId: string, fd: F
  * template) or marks per part; the subject mark, pass and the candidate's result follow.
  */
 export async function saveSubjectMarks(examId: string, esId: string, gradeId: string, fd: FormData) {
-  const u = await requirePriv('CD_EXAM_CANDIDATE_PRV', 'WRITE');
+  const u = await requirePriv(['CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'WRITE');
   await act(backOf(fd), async () => {
     const exam = await loadExam(examId, u.enterpriseId);
     const admin = await canManageExam(u, exam);
@@ -278,7 +278,7 @@ export async function saveExamFees(fd: FormData) {
  * Marks already entered for a subject a student drops are removed.
  */
 export async function saveSubjectChoices(examId: string, gradeId: string, fd: FormData) {
-  const u = await requirePriv('CD_EXAM_CANDIDATE_PRV', 'WRITE');
+  const u = await requirePriv(['CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'WRITE');
   await act(backOf(fd), async () => {
     const exam = await loadExam(examId, u.enterpriseId);
     if (['DRAFT', 'CANCELLED'].includes(exam.status_code)) throw new Error('The exam is not open');

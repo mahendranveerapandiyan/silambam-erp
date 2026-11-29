@@ -16,7 +16,7 @@ import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
 
 export default async function ExamPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
-  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV'], 'READ');
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
   const { id } = await params;
   const sp = await searchParams;
   const [exam] = await sql`select e.*, y.name ay_name, (select name from academic_year p where p.id = e.promotion_ay_id) promotion_ay_name, (select name from grading_scale g where g.id = e.grading_scale_id) grading_name
@@ -28,6 +28,9 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
   const back = here(`/exams/${id}`, sp);
   const admin = can(u, 'CD_EXAM_SETUP_PRV', 'WRITE');
   const manage = await canManageExam(u, exam);   // administrators, or the incharge of a class assessment's class
+  // grades this user examines – they see those students even outside their own classes
+  const myGrades = (await sql`select grade_id from exam_examiner where exam_id = ${id} and person_id = ${u.personId ?? 0}`).map((r) => String(r.grade_id));
+  if (!can(u, 'CD_EXAM_SETUP_PRV') && !can(u, 'CD_EXAM_CANDIDATE_PRV') && !manage && !myGrades.length) notFound();
   const canMarks = can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE') || admin;
   if (exam.status_code === 'DRAFT') redirect(`/exams/${id}/setup?step=${Math.min(8, Number(exam.setup_step) + 1)}`);
   const grades = await examGrades(id, exam.exam_date);
@@ -45,7 +48,9 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     left join assignment_f ex on ex.id = a.id and xe.exam_date between ex.effective_start_date and ex.effective_end_date
     left join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     left join fee_demand_v d on d.id = c.fee_demand_id
-    where c.exam_id = ${id} ${studentScopeSql(u, today)}
+    where c.exam_id = ${id} ${myGrades.length && !admin
+      ? sql`and (c.current_grade_id in ${sql(myGrades)} or exists (select 1 where true ${studentScopeSql(u, today)}))`
+      : studentScopeSql(u, today)}
     order by full_name`;
   const rules = [
     grades.length ? `Grades: ${grades.map((g) => g.name).join(', ')}` : 'Any grade', exam.min_attendance_pct !== null && `Attendance ≥ ${exam.min_attendance_pct}%`,
@@ -54,7 +59,8 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     exam.grading_name && `Grading: ${exam.grading_name}`,
     exam.outcome_code === 'PROMOTE' ? `Promotes: ${grades.map((g) => `${g.name} → ${g.target_name ?? '?'}`).join(', ') || 'to the next grade'}${exam.promotion_date ? ` · from ${fmtDate(exam.promotion_date)} into ${exam.promotion_ay_name}` : ''}` : 'Result recorded on the profile only',
   ].filter(Boolean);
-  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ['eligible', 'Assign Students'], ['results', 'Marks & Results'], ['subjects', `Subjects (${subjects.length})`]];
+  const canAssign = manage || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE');
+  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['subjects', `Subjects (${subjects.length})`]];
 
   return (
     <div className="max-w-7xl">
@@ -65,7 +71,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
       {rules.length > 0 && <div className="mb-3 flex flex-wrap gap-2 text-xs">{rules.map((r) => <Badge key={r as string} color="gray">{r}</Badge>)}</div>}
       <Tabs tabs={tabs} active={tab} base={`/exams/${id}`} />
       {tab === 'candidates' && <Candidates />}
-      {tab === 'eligible' && <Eligible />}
+      {tab === 'eligible' && canAssign && <Eligible />}
       {tab === 'results' && <Results />}
       {tab === 'subjects' && <Subjects />}
       {manage && exam.status_code !== 'PUBLISHED' && !cands.some((c) => c.published_flag === 'Y') && (

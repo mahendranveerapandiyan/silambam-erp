@@ -12,13 +12,15 @@ import { deleteExam } from './setupActions';
 import { canClassAssess, inchargeClasses } from '@/lib/examAccess';
 
 export default async function Exams({ searchParams }: { searchParams: SP }) {
-  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV']);
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER']);
   const sp = await searchParams;
   const asOf = await getAsOf();
   const o = await examOptions(u.enterpriseId, asOf);
   const ay = s(sp.ay) ?? String((await academicYearOn(u.enterpriseId, asOf))?.id ?? o.years[0]?.value ?? '');
   const type = s(sp.type);
   const L = await lk();
+  // examiners without exam privileges see only the exams they examine
+  const onlyMine = !can(u, 'CD_EXAM_SETUP_PRV') && !can(u, 'CD_EXAM_CANDIDATE_PRV');
   const admin = can(u, 'CD_EXAM_SETUP_PRV', 'WRITE');
   const myClasses = canClassAssess(u) ? await inchargeClasses(u, asOf) : [];
   const myClassIds = new Set(myClasses.map((c) => c.id));
@@ -32,6 +34,7 @@ export default async function Exams({ searchParams }: { searchParams: SP }) {
       (select name from business_unit_f b where b.id = e.business_unit_id order by effective_start_date desc limit 1) bu_name,
       (select name from class_f c where c.id = e.class_id order by effective_start_date desc limit 1) class_name
     from exam e where e.enterprise_id = ${u.enterpriseId} and e.academic_year_id = ${ay || null} ${type ? sql`and e.exam_type_code = ${type}` : sql``}
+      ${onlyMine ? sql`and exists (select 1 from exam_examiner x where x.exam_id = e.id and x.person_id = ${u.personId ?? 0}) and e.status_code not in ('DRAFT', 'CANCELLED')` : sql``}
     order by e.exam_date desc`;
   return (
     <div className="max-w-7xl">

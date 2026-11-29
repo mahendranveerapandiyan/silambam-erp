@@ -12,7 +12,7 @@ import { saveSubjectMarks } from '../../actions';
 
 /** Marks entry: one grade and one subject at a time; examiners see only their grades. */
 export default async function ExamMarks({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
-  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV'], 'READ');
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
   const { id } = await params;
   const sp = await searchParams;
   const [exam] = await sql`select e.*, y.name ay_name from exam e join academic_year y on y.id = e.academic_year_id where e.id = ${id} and e.enterprise_id = ${u.enterpriseId}`;
@@ -48,7 +48,7 @@ export default async function ExamMarks({ params, searchParams }: { params: Prom
     where c.exam_id = ${id} and c.current_grade_id = ${grade.grade_id} ${examiner ? sql`` : studentScopeSql(u, today)}
       ${es?.optional_flag === 'Y' ? sql`and exists (select 1 from exam_candidate_subject x where x.candidate_id = c.id and x.exam_subject_id = ${es.id})` : sql``}
     order by full_name`;
-  const locked = exam.status_code === 'CANCELLED' || !(admin || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE'));
+  const locked = exam.status_code === 'CANCELLED' || !(admin || examiner || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE'));
   const open = cands.filter((c) => c.published_flag !== 'Y');
   const ids = cands.map((c) => c.id);
   const units = es && ids.length ? await sql`select * from exam_unit_mark where exam_subject_id = ${es.id} and candidate_id in ${sql(ids)}` : [];

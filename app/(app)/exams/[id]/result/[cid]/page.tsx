@@ -10,7 +10,7 @@ import { PageHeader, Badge, Empty } from '@/components/ui';
 
 /** One student's result in an exam (opened from the student profile › Exams). */
 export default async function StudentExamResult({ params }: { params: Promise<{ id: string; cid: string }> }) {
-  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV'], 'READ');
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
   const { id, cid } = await params;
   const [c] = await sql`
     select c.*, e.name exam_name, e.exam_date, e.exam_type_code, e.outcome_code, e.enterprise_id, e.promotion_date, y.name ay_name, a.assignment_number,
