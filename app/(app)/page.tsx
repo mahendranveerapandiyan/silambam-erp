@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons';
 import { monthLabel } from '@/lib/period';
+import { itemsWithStaff } from '@/lib/itemRequests';
 import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
@@ -44,6 +45,7 @@ export default async function Dashboard() {
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     join assignment_status_f st on st.id = af.assignment_status_id and ${today}::date between st.effective_start_date and st.effective_end_date
     where a.enterprise_id = ${E} and a.assignment_type = 'STAFF' and st.system_status_code = 'ACTIVE'`;
+  const myItems = u.personId ? await itemsWithStaff(u.personId) : [];
   const [pendEx] = await sql`select count(*)::int n from approval_task t join approval_request r on r.id = t.request_id where t.approver_user_id = ${u.id} and t.status_code = 'PENDING' and r.status_code = 'PENDING'`;
   const [lowStock] = await sql`select count(*)::int n from (select i.id, t.business_unit_id, sum(t.quantity) q, i.reorder_level from item i join stock_txn t on t.item_id = i.id
     where i.enterprise_id = ${E} and i.active_flag = 'Y' group by 1, 2, 4 having sum(t.quantity) <= i.reorder_level) x`;
@@ -105,6 +107,15 @@ export default async function Dashboard() {
           {can(u, 'CD_INVENTORY_ITEM_PRV') && <Stat icon="box" label="Low Stock Items" value={lowStock.n} sub="at or below reorder level" href="/inventory" />}
         </>}
       </div>
+      {myItems.length > 0 && (
+        <div className="card mb-6 border-purple-300 bg-purple-50" data-items-with-me>
+          <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Items with me</h2><Link href="/item-requests" className="btn btn-sm">My item requests</Link></div>
+          <ul className="space-y-1 text-sm">{myItems.map((r) => {
+            const late = r.to_date < today;
+            return <li key={r.id}><Link className="link font-medium" href={`/item-requests/${r.id}`}>{r.request_number}</Link> · {r.items} · surrender by <b className={late ? 'text-red-700' : ''}>{fmtDate(r.to_date)}</b>{late && <> <Badge color="red">overdue</Badge></>}</li>;
+          })}</ul>
+        </div>
+      )}
       <div className="mb-6 grid gap-5 xl:grid-cols-3">
         <div className="card xl:col-span-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

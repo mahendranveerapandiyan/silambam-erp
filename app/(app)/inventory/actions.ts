@@ -5,6 +5,7 @@ import { act, backOf, formObj, todayISO } from '@/lib/util';
 import { addDemand } from '@/lib/fees';
 import { assertStudentAccess } from '@/lib/scope';
 import { academicYearOn } from '@/lib/people';
+import { alertLowStock, stockBefore } from '@/lib/itemRequests';
 
 export async function saveItem(id: string | null, fd: FormData) {
   const u = await requirePriv('CD_INVENTORY_ITEM_PRV', 'WRITE');
@@ -32,8 +33,10 @@ export async function stockEntry(fd: FormData) {
       const [s] = await sql`select coalesce(sum(quantity),0) q from stock_txn where item_id = ${o.item_id} and business_unit_id = ${o.business_unit_id}`;
       if (Number(s.q) + q < 0) throw new Error(`Only ${s.q} in stock at this branch`);
     }
+    const before = await stockBefore(sql, String(o.business_unit_id), [String(o.item_id)]);
     await sql`insert into stock_txn ${sql({ item_id: o.item_id, business_unit_id: o.business_unit_id, txn_date: o.txn_date ?? todayISO(), txn_type_code: o.txn_type_code,
       quantity: q, unit_price: o.unit_price ? Number(o.unit_price) : null, reference: o.reference, remarks: o.remarks, created_by: u.username })}`;
+    if (q < 0) await alertLowStock(sql, u.enterpriseId, String(o.business_unit_id), before, u.displayName);
     return { msg: 'The stock has been updated.' };
   });
 }
@@ -66,6 +69,7 @@ async function sellToStudent(fd: FormData) {
     const ay = await academicYearOn(u.enterpriseId, date);
     let total = 0;
     await sql.begin(async (tx) => {
+      const before = await stockBefore(tx, String(st.business_unit_id), [...new Set(lines.map((l) => String(l.item)))]);
       for (const l of lines) {
         const [it] = await tx`select * from item where id = ${l.item}`;
         if (it?.for_sale_flag === 'N') throw new Error(`${it.name} is not for sale – staff borrow it with an Item Pass`);
@@ -79,6 +83,7 @@ async function sellToStudent(fd: FormData) {
           unit_price: it.unit_price, person_id: st.person_id, buyer_type: 'STUDENT', fee_demand_id: did, reference: o.reference, created_by: u.username })}`;
         total += amount;
       }
+      await alertLowStock(tx, u.enterpriseId, String(st.business_unit_id), before, u.displayName);
     });
     return { to: `/fees/students/${st.person_id}`, msg: `Sale of ₹${total} added to the student's fee page – mark it paid when collected` };
   });
@@ -110,6 +115,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
     let total = 0;
     const desc: string[] = [];
     await sql.begin(async (tx) => {
+      const before = await stockBefore(tx, String(buId), [...new Set(lines.map((l) => String(l.item)))]);
       const ids: string[] = [];
       for (const l of lines) {
         const [it] = await tx`select * from item where id = ${l.item} and enterprise_id = ${u.enterpriseId}`;
@@ -130,6 +136,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
         amount: total, payment_mode_code: o.payment_mode_code, description: `Sale to ${buyer === 'STAFF' ? 'staff' : ''} ${who.trim()}: ${desc.join(', ')}`.replace('  ', ' '),
         reference: o.reference, created_by: u.username })} returning id`;
       await tx`update stock_txn set finance_txn_id = ${fin.id} where id in ${tx(ids)}`;
+      await alertLowStock(tx, u.enterpriseId, String(buId), before, u.displayName);
     });
     return { msg: `Sale of ₹${total} to ${who.trim()} has been recorded and paid (${desc.join(', ')}). The amount is in Finance as income.` };
   });

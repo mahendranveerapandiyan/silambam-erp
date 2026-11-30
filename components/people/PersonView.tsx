@@ -11,6 +11,7 @@ import { datedRefOptions, nameOn } from '@/lib/dt';
 import { lk, lookupOptions } from '@/lib/lookups';
 import { fmtDate, fmtDateTime, money, ageOn, todayISO } from '@/lib/util';
 import { totals, collectorName } from '@/lib/fees';
+import { itemsWithStaff } from '@/lib/itemRequests';
 import { PageHeader, Flash, Field, Badge, Back, Tabs, Empty, Select, STATUS_COLOR, here } from '../ui';
 import { ConfirmButton } from '../client';
 import { PhotoInput } from '../PhotoInput';
@@ -115,8 +116,18 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         </div>
       );
     }
+    const out = stu ? [] : await itemsWithStaff(personId);
     return (
       <div className="grid gap-4 lg:grid-cols-3">
+        {out.length > 0 && (
+          <div className="card border-purple-300 bg-purple-50 lg:col-span-3" data-items-with-staff>
+            <h2 className="h2">Items with {p.first_name} (Item Pass)</h2>
+            <ul className="space-y-1 text-sm">{out.map((r) => {
+              const late = r.to_date < todayISO();
+              return <li key={r.id}><Link className="link font-medium" href={`/item-requests/${r.id}`}>{r.request_number}</Link> · {r.items} · due back <b className={late ? 'text-red-700' : ''}>{fmtDate(r.to_date)}</b>{late && <Badge color="red">overdue</Badge>}</li>;
+            })}</ul>
+          </div>
+        )}
         <div className="card space-y-3">
           <div className="flex gap-4">
             {p.has_photo ? <img src={`/api/photo/${personId}`} alt="" className="h-28 w-24 rounded object-cover" /> : <div className="flex h-28 w-24 items-center justify-center rounded bg-black/10 text-3xl font-bold">{p.first_name?.[0]}</div>}

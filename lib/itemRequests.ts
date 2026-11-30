@@ -132,8 +132,11 @@ export async function markApproved(tx: Tx, id: string, actor: string, comments: 
   return r;
 }
 
-/** Hand the approved items over: stock goes out of the staff member's business unit. */
-export async function handOver(u: SessionUser, id: string, remarks: string | null) {
+export type HandOverInput = { remarks: string | null; conditions: Record<string, string>; photo?: { mime: string; data: Buffer } | null; charge?: 'PAID' | 'FREE'; paymentMode?: string | null };
+
+/** Hand the approved items over: stock goes out of the staff member's business unit. Internal purchases are paid (income) or free. */
+export async function handOver(u: SessionUser, id: string, inp: HandOverInput) {
+  const remarks = inp.remarks;
   return sql.begin(async (tx) => {
     const [r] = await tx`select * from item_request where id = ${id} and enterprise_id = ${u.enterpriseId} for update`;
     if (!r) throw new Error('Request not found');
@@ -143,25 +146,40 @@ export async function handOver(u: SessionUser, id: string, remarks: string | nul
     const short = lines.filter((l) => (stock.get(String(l.item_id)) ?? 0) < Number(l.quantity));
     if (short.length) throw new Error(`Not enough stock at this branch: ${short.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''} (need ${Number(l.quantity)}, have ${stock.get(String(l.item_id)) ?? 0})`).join(', ')}. Add a Stock Receipt first.`);
     const type = r.request_type as ReqType;
+    // internal purchase: paid now (income in Finance) or free (internal use)
+    let finId: string | null = null, amount = 0;
+    const charge = type === 'PURCHASE' ? (inp.charge === 'FREE' ? 'FREE' : 'PAID') : null;
+    if (charge === 'PAID') {
+      amount = lines.reduce((t, l) => t + Number(l.unit_price ?? 0) * Number(l.quantity), 0);
+      if (!inp.paymentMode) throw new Error('Choose how the staff member paid');
+      const [who] = await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${r.person_id} order by effective_start_date desc limit 1`;
+      if (amount > 0) finId = String((await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: r.business_unit_id, txn_date: todayISO(), txn_kind: 'INCOME',
+        category_code: 'INVENTORY_SALE', amount, payment_mode_code: inp.paymentMode, description: `Internal purchase ${r.request_number} – ${who?.n ?? ''}: ${lines.map((l) => `${l.name} × ${Number(l.quantity)}`).join(', ')}`,
+        reference: r.request_number, created_by: u.username })} returning id`)[0].id);
+    }
     for (const l of lines) {
       await tx`insert into stock_txn ${tx({ item_id: l.item_id, business_unit_id: r.business_unit_id, txn_date: todayISO(), txn_type_code: type === 'PASS' ? 'PASS_ISSUE' : 'INTERNAL_ISSUE',
-        quantity: -Number(l.quantity), unit_price: l.unit_price, person_id: r.person_id, item_request_id: id, reference: r.request_number, remarks, created_by: u.username })}`;
-      await tx`update item_request_line set issued_qty = quantity where id = ${l.id}`;
+        quantity: -Number(l.quantity), unit_price: l.unit_price, person_id: r.person_id, item_request_id: id, reference: r.request_number, remarks, finance_txn_id: finId, created_by: u.username })}`;
+      await tx`update item_request_line set issued_qty = quantity, issue_condition = ${inp.conditions[String(l.id)] ?? null} where id = ${l.id}`;
     }
+    if (inp.photo) await tx`insert into item_request_photo (request_id, stage, mime, data, created_by) values (${id}, 'HANDOVER', ${inp.photo.mime}, ${inp.photo.data}, ${u.username})`;
+    if (charge) await tx`update item_request set charge_mode = ${charge}, charged_amount = ${charge === 'PAID' ? amount : 0}, payment_mode_code = ${inp.paymentMode ?? null}, finance_txn_id = ${finId} where id = ${id}`;
+    await alertLowStock(tx, u.enterpriseId, String(r.business_unit_id), lines.map((l) => ({ itemId: String(l.item_id), before: stock.get(String(l.item_id)) ?? 0 })), u.displayName);
     const status = type === 'PASS' ? 'ISSUED' : 'CLOSED';
     await tx`update item_request set status_code = ${status}, issued_by = ${u.username}, issued_at = now(), ${type === 'PURCHASE' ? tx`closed_by = ${u.username}, closed_at = now(),` : tx``}
       last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
-    await history(tx, id, 'Handed over', u.username, remarks);
+    const conds = lines.map((l) => inp.conditions[String(l.id)] ? `${l.name}: ${inp.conditions[String(l.id)].toLowerCase()}` : null).filter(Boolean).join(', ');
+    await history(tx, id, 'Handed over', u.username, [charge === 'PAID' ? `Paid ₹${amount} (${inp.paymentMode})` : charge === 'FREE' ? 'Free – internal use' : null, conds && `Condition: ${conds}`, remarks].filter(Boolean).join(' · ') || null);
     await notify(tx, u.enterpriseId, (await staffUsers(tx, r)).filter((x) => x !== String(u.id)), {
       category: 'INFO', title: `${r.request_number}: items handed over to you`,
       body: type === 'PASS' ? `Surrender them to the item incharge by ${fmtDate(r.to_date)}.` : 'Internal purchase completed.', link: `/item-requests/${id}`, actor: u.displayName,
     });
-    return { number: r.request_number as string, type };
+    return { number: r.request_number as string, type, amount, charge };
   });
 }
 
 /** Items of an Item Pass come back (all or part); lost / damaged ones are written off. */
-export async function surrender(u: SessionUser, id: string, qty: Record<string, { back: number; lost: number }>, remarks: string | null) {
+export async function surrender(u: SessionUser, id: string, qty: Record<string, { back: number; lost: number; condition?: string | null }>, remarks: string | null, photo?: { mime: string; data: Buffer } | null) {
   return sql.begin(async (tx) => {
     const [r] = await tx`select * from item_request where id = ${id} and enterprise_id = ${u.enterpriseId} for update`;
     if (!r) throw new Error('Request not found');
@@ -175,13 +193,14 @@ export async function surrender(u: SessionUser, id: string, qty: Record<string, 
       if (q.back + q.lost > open + 0.001) throw new Error(`${l.name}: only ${open} still with the staff member`);
       if (q.back > 0) await tx`insert into stock_txn ${tx({ item_id: l.item_id, business_unit_id: r.business_unit_id, txn_date: todayISO(), txn_type_code: 'PASS_RETURN',
         quantity: q.back, person_id: r.person_id, item_request_id: id, reference: r.request_number, remarks, created_by: u.username })}`;
-      if (q.back || q.lost) { any = true; await tx`update item_request_line set returned_qty = returned_qty + ${q.back}, lost_qty = lost_qty + ${q.lost} where id = ${l.id}`; }
+      if (q.back || q.lost) { any = true; await tx`update item_request_line set returned_qty = returned_qty + ${q.back}, lost_qty = lost_qty + ${q.lost}, return_condition = coalesce(${q.condition ?? null}, return_condition) where id = ${l.id}`; }
     }
     if (!any) throw new Error('Enter the quantity surrendered (or lost / damaged) for at least one item');
+    if (photo) await tx`insert into item_request_photo (request_id, stage, mime, data, created_by) values (${id}, 'SURRENDER', ${photo.mime}, ${photo.data}, ${u.username})`;
     const [left] = await tx`select coalesce(sum(issued_qty - returned_qty - lost_qty), 0) q from item_request_line where request_id = ${id}`;
     const done = Number(left.q) <= 0.001;
     if (done) await tx`update item_request set status_code = 'RETURNED', closed_by = ${u.username}, closed_at = now(), last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
-    const summary = lines.map((l) => { const q = qty[String(l.id)]; return q && (q.back || q.lost) ? `${l.name}: ${q.back} back${q.lost ? `, ${q.lost} lost/damaged` : ''}` : null; }).filter(Boolean).join('; ');
+    const summary = lines.map((l) => { const q = qty[String(l.id)]; return q && (q.back || q.lost) ? `${l.name}: ${q.back} back${q.condition ? ` (${q.condition.toLowerCase()})` : ''}${q.lost ? `, ${q.lost} lost/damaged` : ''}` : null; }).filter(Boolean).join('; ');
     await history(tx, id, done ? 'Surrendered – closed' : 'Partly surrendered', u.username, [summary, remarks].filter(Boolean).join(' · '));
     await notify(tx, u.enterpriseId, (await staffUsers(tx, r)).filter((x) => x !== String(u.id)), {
       category: 'INFO', title: `${r.request_number}: ${done ? 'all items surrendered – closed' : 'items partly surrendered'}`, body: summary, link: `/item-requests/${id}`, actor: u.displayName,
@@ -232,3 +251,80 @@ export async function maybeSendItemReminders() {
 
 export const daysLeft = (to: string) => (Date.parse(to) - Date.parse(todayISO())) / 86400000;
 export { addDays };
+
+
+/**
+ * Low-stock alert: when stock of an item at a business unit falls to or below its reorder level
+ * (it was above before), the item desk and the users who enter stock are told.
+ */
+export async function alertLowStock(db: Tx | typeof sql, enterpriseId: string, buId: string, items: { itemId: string; before: number }[], actor: string | null = null) {
+  if (!items.length) return 0;
+  const now = await stockAt(db, buId, items.map((i) => i.itemId));
+  const its = await db`select id, name, size_label, reorder_level from item where id in ${db(items.map((i) => i.itemId))}`;
+  const low = its.filter((it) => { const b = items.find((x) => x.itemId === String(it.id))!.before; const a = now.get(String(it.id)) ?? 0; return b > Number(it.reorder_level) && a <= Number(it.reorder_level); });
+  if (!low.length) return 0;
+  const [bu] = await db`select name from business_unit_f where id = ${buId} order by effective_start_date desc limit 1`;
+  const stockUsers = (await db`select distinct ua.id from user_account ua join user_role ur on ur.user_id = ua.id
+    join role_privilege rp on rp.role_code = ur.role_code and rp.privilege_code = 'CD_STOCK_ENTRY_PRV' and rp.can_write = 'Y'
+    where ua.enterprise_id = ${enterpriseId} and ua.active_flag = 'Y'`).map((r) => String(r.id));
+  const to = [...new Set([...(await deskUsers(db, enterpriseId)), ...stockUsers])];
+  return notify(db, enterpriseId, to, {
+    category: 'INFO', title: `Low stock at ${bu?.name ?? 'a branch'}: ${low.map((l) => l.name).join(', ')}`,
+    body: low.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''}: ${now.get(String(l.id)) ?? 0} left (reorder level ${Number(l.reorder_level)})`).join('; '), link: '/inventory', actor,
+  });
+}
+
+/** Stock before a change – pass to alertLowStock afterwards. */
+export async function stockBefore(db: Tx | typeof sql, buId: string, itemIds: string[]) {
+  const m = await stockAt(db, buId, itemIds);
+  return itemIds.map((itemId) => ({ itemId, before: m.get(itemId) ?? 0 }));
+}
+
+/** The staff member asks for a later To date on a handed-over Item Pass (approval: Item Pass Extension rules). */
+export async function requestExtension(u: SessionUser, id: string, newTo: string, reason: string) {
+  if (!reason?.trim()) throw new Error('Give a reason for the extension');
+  return sql.begin(async (tx) => {
+    const [r] = await tx`select * from item_request where id = ${id} and enterprise_id = ${u.enterpriseId} for update`;
+    if (!r) throw new Error('Request not found');
+    const mine = String(r.requested_by_user_id) === String(u.id) || (!!u.personId && String(r.person_id) === String(u.personId));
+    if (!mine) throw new Error('Only the staff member who has the items can ask for more time');
+    if (r.request_type !== 'PASS' || r.status_code !== 'ISSUED') throw new Error('Only Item Passes with items handed over can be extended');
+    if (!newTo || newTo <= r.to_date) throw new Error(`The new To date must be after ${fmtDate(r.to_date)}`);
+    const [pend] = await tx`select 1 from item_request_extension where request_id = ${id} and status_code = 'PENDING'`;
+    if (pend) throw new Error('An extension is already waiting for approval');
+    const [ent] = await tx`select item_max_pass_days from enterprise where id = ${u.enterpriseId}`;
+    const days = (Date.parse(newTo) - Date.parse(r.from_date)) / 86400000 + 1;
+    if (ent?.item_max_pass_days && days > ent.item_max_pass_days) throw new Error(`An Item Pass can be for at most ${ent.item_max_pass_days} day(s) in all (Item Request Settings)`);
+    const [x] = await tx`insert into item_request_extension (request_id, old_to_date, new_to_date, reason, requested_by) values (${id}, ${r.to_date}, ${newTo}, ${reason.trim()}, ${u.username}) returning id`;
+    await history(tx, id, `Extension asked: to ${fmtDate(newTo)}`, u.username, reason.trim());
+    const place = await staffPlacement(r.person_id);
+    const sub = await submitRequest(tx, u, {
+      process: 'ITEM_PASS_EXTEND', title: `Item Pass extension ${r.request_number} – ${u.displayName}`,
+      summary: `${await lineText(tx, id)} · due ${fmtDate(r.to_date)} → ${fmtDate(newTo)} · ${reason.trim()}`,
+      refTable: 'item_request_extension', refId: String(x.id), payload: { requestId: String(id) }, facts: { BUSINESS_UNIT: place?.business_unit_id, BRANCH: place?.branch_id },
+    });
+    if (sub) await tx`update item_request_extension set approval_request_id = ${sub.id} where id = ${x.id}`;
+    if (!sub) { await applyExtension(tx, String(x.id), 'SYSTEM'); return { number: r.request_number as string, approved: true }; }
+    return { number: r.request_number as string, approved: sub.status === 'APPROVED' };
+  });
+}
+
+/** An approved extension moves the To date; reminders start again for the new date. */
+export async function applyExtension(tx: Tx, extId: string, actor: string) {
+  const [x] = await tx`update item_request_extension set status_code = 'APPROVED', decided_by = ${actor}, decided_at = now() where id = ${extId} and status_code = 'PENDING' returning *`;
+  if (!x) return null;
+  const [r] = await tx`update item_request set original_to_date = coalesce(original_to_date, to_date), to_date = ${x.new_to_date}, reminder_sent_on = null, overdue_reminder_on = null,
+      last_updated_by = ${actor}, last_update_date = now() where id = ${x.request_id} and status_code = 'ISSUED' returning *`;
+  if (!r) throw new Error('The items of this pass are no longer out – the extension cannot be applied');
+  await history(tx, x.request_id, `Extended to ${fmtDate(x.new_to_date)}`, actor);
+  if (actor === 'SYSTEM') await notify(tx, r.enterprise_id, await staffUsers(tx, r), { category: 'INFO', title: `${r.request_number} extended to ${fmtDate(x.new_to_date)}`, link: `/item-requests/${r.id}`, actor });
+  return r;
+}
+
+/** Item Passes still out with a staff member (for the profile, the dashboard and leaving). */
+export async function itemsWithStaff(personId: string | number) {
+  return sql`select r.id, r.request_number, r.from_date, r.to_date,
+      (select string_agg(i.name || coalesce(' ' || i.size_label, '') || ' × ' || trim(to_char(l.issued_qty - l.returned_qty - l.lost_qty, 'FM999990.##')), ', ' order by l.id)
+         from item_request_line l join item i on i.id = l.item_id where l.request_id = r.id and l.issued_qty - l.returned_qty - l.lost_qty > 0) items
+    from item_request r where r.person_id = ${personId} and r.request_type = 'PASS' and r.status_code = 'ISSUED' order by r.to_date`;
+}

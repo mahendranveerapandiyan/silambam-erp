@@ -10,7 +10,7 @@ import { saveItemSettings, runItemReminders } from '../actions';
 export default async function ItemRequestSettings({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_ITEM_REQUEST_SETUP_PRV');
   const write = can(u, 'CD_ITEM_REQUEST_SETUP_PRV', 'WRITE');
-  const [e] = await sql`select item_reminder_days, item_overdue_reminder_flag, item_max_pass_days from enterprise where id = ${u.enterpriseId}`;
+  const [e] = await sql`select item_reminder_days, item_overdue_reminder_flag, item_max_pass_days, item_purchase_charge from enterprise where id = ${u.enterpriseId}`;
   const incharges = await sql`select r.start_date, r.end_date, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = r.person_id order by effective_start_date desc limit 1) n
     from area_of_responsibility r where r.enterprise_id = ${u.enterpriseId} and r.aor_type_code = 'ITEM_INCHARGE' and current_date between r.start_date and r.end_date`;
   const rules = await sql`select id, process_code, name, active_flag from approval_rule where enterprise_id = ${u.enterpriseId} and process_code in ('ITEM_PURCHASE', 'ITEM_PASS') order by process_code, priority`;
@@ -31,6 +31,9 @@ export default async function ItemRequestSettings({ searchParams }: { searchPara
           <label className="flex items-start gap-2 pt-6 text-sm"><input type="checkbox" name="item_overdue_reminder_flag" value="Y" defaultChecked={e.item_overdue_reminder_flag === 'Y'} disabled={!write} className="mt-1" />
             <span>Daily overdue reminders<span className="block text-xs text-slate-500">After the To date the staff member and the item desk are reminded every day until the items are surrendered.</span></span></label>
         </div>
+        <h2 className="h2 pt-2">Internal Purchases</h2>
+        <Field label="At hand-over, by default" help="The item desk can still choose for each request" className="max-w-md">
+          <select name="item_purchase_charge" defaultValue={e.item_purchase_charge} className="input" disabled={!write}><option value="PAID">The staff member pays – recorded as income in Finance</option><option value="FREE">Free – internal use, no charge</option></select></Field>
         {write && <button className="btn btn-primary">Save</button>}
       </form>
       {write && <form action={runItemReminders} className="card mb-4 flex flex-wrap items-center gap-3"><span className="text-sm text-slate-600">Reminders are checked automatically while the app is in use. To send any that are due right now:</span><button className="btn">Send due reminders now</button></form>}

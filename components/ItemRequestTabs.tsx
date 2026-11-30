@@ -1,12 +1,13 @@
 import Link from 'next/link';
-import { can, type SessionUser } from '@/lib/auth';
+import { can, canAny, type SessionUser } from '@/lib/auth';
 
 /** Tabs of the Item Requests module. */
-export function ItemRequestTabs({ u, at }: { u: SessionUser; at: 'mine' | 'new' | 'desk' | 'settings' }) {
+export function ItemRequestTabs({ u, at }: { u: SessionUser; at: 'mine' | 'new' | 'desk' | 'reports' | 'settings' }) {
   const tabs = [
     can(u, 'CD_ITEM_REQUEST_PRV') && ['mine', 'My Requests', '/item-requests'],
     can(u, 'CD_ITEM_REQUEST_PRV', 'WRITE') && ['new', 'New Request', '/item-requests/new'],
     can(u, 'CD_ITEM_ISSUE_PRV') && ['desk', 'Item Desk', '/item-requests/desk'],
+    canAny(u, ['CD_ITEM_REPORT_PRV', 'CD_ITEM_ISSUE_PRV', 'CD_ITEM_REQUEST_SETUP_PRV']) && ['reports', 'Reports', '/item-requests/reports'],
     can(u, 'CD_ITEM_REQUEST_SETUP_PRV') && ['settings', 'Settings', '/item-requests/settings'],
   ].filter(Boolean) as [string, string, string][];
   return (

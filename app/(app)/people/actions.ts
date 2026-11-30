@@ -15,6 +15,7 @@ import { hireInTx, guard, personVals, assignmentVals, createLogin, assertAssignm
 import { needsApproval, submitRequest } from '@/lib/approvals';
 import { assertStudentEdit, type StudentArea } from '@/lib/controls';
 import { studentChanged } from '@/lib/notifications';
+import { itemsWithStaff } from '@/lib/itemRequests';
 import { hireFacts } from '@/lib/approvalFacts';
 import type { HirePayload } from '@/lib/approvalHandlers';
 
@@ -184,6 +185,10 @@ export async function assignmentAction(kind: PersonKind, personId: string, fd: F
     if (action.action_type_code === 'REHIRE' && cur.system_status_code !== 'INACTIVE') throw new Error('Rehire / Re-admission is only for inactive records.');
     if (cur.system_status_code === 'INACTIVE' && action.action_type_code !== 'REHIRE' && !correcting) throw new Error('This record is inactive. Use Re-admission / Rehire first.');
     const terminating = action.action_type_code === 'TERMINATION';
+    if (terminating && kind === 'STAFF') {
+      const out = await itemsWithStaff(personId);
+      if (out.length) throw new Error(`Items are still with this staff member: ${out.map((r) => `${r.request_number} (${r.items})`).join('; ')}. Record their surrender on the Item Desk first.`);
+    }
     const vals = terminating ? {} : await assignmentVals(u, kind, o, date, personId);
     await sql.begin((tx) =>
       dtChange(tx, 'assignment', a.id, date, o.mode === 'CORRECT' ? 'CORRECT' : 'UPDATE', {

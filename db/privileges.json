@@ -677,5 +677,14 @@
   "module": "Inventory",
   "defaults": {},
   "seq": 630
+ },
+ {
+  "code": "CD_ITEM_REPORT_PRV",
+  "name": "Item Request Reports",
+  "module": "Inventory",
+  "defaults": {
+   "ACCOUNTANT": "R"
+  },
+  "seq": 635
  }
 ]

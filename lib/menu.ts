@@ -107,6 +107,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { label: 'My Item Requests', href: '/item-requests', priv: 'CD_ITEM_REQUEST_PRV' },
       { label: 'Item Desk', href: '/item-requests/desk', priv: 'CD_ITEM_ISSUE_PRV' },
+      { label: 'Item Reports', href: '/item-requests/reports', priv: 'CD_ITEM_REPORT_PRV' },
       { label: 'Item Request Settings', href: '/item-requests/settings', priv: 'CD_ITEM_REQUEST_SETUP_PRV' },
     ],
   },

@@ -2,7 +2,7 @@ import 'server-only';
 import type { Tx, Row } from './db';
 import { loadUserById } from './auth';
 import { hireInTx } from './hire';
-import { markApproved, history as itemHistory } from './itemRequests';
+import { markApproved, applyExtension, history as itemHistory } from './itemRequests';
 
 /** What completes / cancels each process when its approval ends. */
 export type Handler = {
@@ -52,7 +52,25 @@ const itemHandler: Handler = {
   link: (req) => `/item-requests/${req.ref_id}`,
 };
 
+/** Item Pass extension: approval moves the To date. */
+const extendHandler: Handler = {
+  async onApprove(tx, req, actor) {
+    const r = await applyExtension(tx, String(req.ref_id), actor);
+    return { resultRef: r ? String(r.id) : undefined, message: r ? `${r.request_number}: the items are now due back on ${r.to_date}.` : 'Approved' };
+  },
+  async onReject(tx, req, actor) {
+    const [x] = await tx`update item_request_extension set status_code = 'REJECTED', decided_by = ${actor}, decided_at = now() where id = ${req.ref_id} and status_code = 'PENDING' returning request_id`;
+    if (x) await itemHistory(tx, x.request_id, 'Extension rejected', actor);
+  },
+  async onWithdraw(tx, req, actor) {
+    const [x] = await tx`update item_request_extension set status_code = 'CANCELLED' where id = ${req.ref_id} and status_code = 'PENDING' returning request_id`;
+    if (x) await itemHistory(tx, x.request_id, 'Extension withdrawn', actor);
+  },
+  link: (req) => { const rid = req.result_ref ?? (req.payload as { requestId?: string } | null)?.requestId; return rid ? `/item-requests/${rid}` : null; },
+};
+
 export const HANDLERS: Record<string, Handler> = {
+  ITEM_PASS_EXTEND: extendHandler,
   ITEM_PURCHASE: itemHandler,
   ITEM_PASS: itemHandler,
   STUDENT_ADMISSION: hireHandler('STUDENT'),
