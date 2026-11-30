@@ -319,3 +319,39 @@ async function checkCountryRule(tag: string | null) {
     if (bad.length) throw new Error(`Unknown country code ${bad.join(', ')} – use the codes from the Country lookup (e.g. IN, US, LK).`);
   }
 }
+
+// ---------------- Code generation for structure records ----------------
+
+/** Enterprise › Code Generation: manual or automatic codes (prefix, separator, length, starting number) per record type. */
+export async function saveCodeRules(fd: FormData) {
+  const u = await requirePriv('CD_ENTERPRISE_PRV', 'WRITE');
+  await act(backOf(fd, '/config/enterprise'), async () => {
+    const { CODE_ENTITIES } = await import('@/lib/structureCodes');
+    const { getEntity } = await import('@/lib/entities');
+    const o = formObj(fd);
+    let n = 0;
+    await sql.begin(async (tx) => {
+      for (const key of CODE_ENTITIES) {
+        const label = getEntity(key)!.label;
+        const method = o[`m_${key}`] === 'AUTO' ? 'AUTO' : 'MANUAL';
+        const prefix = (o[`p_${key}`] ?? '').toUpperCase() || null;
+        const sep = o[`s_${key}`] ?? '';
+        const digits = Number(o[`d_${key}`] ?? 3), start = Number(o[`n_${key}`] ?? 1);
+        if (prefix && !/^[A-Z0-9]{1,10}$/.test(prefix)) throw new Error(`${label}: the prefix may have letters and digits only (up to 10)`);
+        if (!['', '-', '_', '/', '.'].includes(sep)) throw new Error(`${label}: choose a separator`);
+        if (!Number.isInteger(digits) || digits < 1 || digits > 10) throw new Error(`${label}: the number length must be 1 to 10 digits`);
+        if (!Number.isInteger(start) || start < 0) throw new Error(`${label}: the starting number must be 0 or more`);
+        if (String(start).length > digits) throw new Error(`${label}: the starting number ${start} does not fit in ${digits} digit(s)`);
+        const [cur] = await tx`select * from structure_code_rule where enterprise_id = ${u.enterpriseId} and entity_key = ${key}`;
+        // a new starting number (or a new prefix / separator / length) restarts the counter
+        const restart = !cur || Number(cur.start_no) !== start || (cur.prefix ?? null) !== prefix || (cur.separator ?? '') !== sep || Number(cur.digits) !== digits;
+        await tx`insert into structure_code_rule (enterprise_id, entity_key, method_code, prefix, separator, digits, start_no, next_no, last_updated_by)
+          values (${u.enterpriseId}, ${key}, ${method}, ${prefix}, ${sep}, ${digits}, ${start}, null, ${u.username})
+          on conflict (enterprise_id, entity_key) do update set method_code = excluded.method_code, prefix = excluded.prefix, separator = excluded.separator,
+            digits = excluded.digits, start_no = excluded.start_no, next_no = ${restart ? null : cur?.next_no ?? null}, last_updated_by = excluded.last_updated_by, last_update_date = now()`;
+        if (method === 'AUTO') n++;
+      }
+    });
+    return { msg: `Code generation has been saved – ${n} record type(s) get automatic codes.` };
+  });
+}

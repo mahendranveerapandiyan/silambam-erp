@@ -1,4 +1,5 @@
 'use server';
+import { codeRule, takeCode } from '@/lib/structureCodes';
 import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getEntity, type Entity } from '@/lib/entities';
@@ -62,7 +63,8 @@ export async function createEntity(key: string, fd: FormData) {
   const e = getEntity(key)!;
   await act(backOf(fd), async () => {
     const o = formObj(fd);
-    if (!o.code) throw new Error('Code is required');
+    const auto = (await codeRule(u.enterpriseId, key))?.method_code === 'AUTO';
+    if (!auto && !o.code) throw new Error('Code is required');
     const start = o.effective_start_date;
     if (!start) throw new Error('Effective start date is required');
     const vals = await parse(e, fd, u.enterpriseId);
@@ -70,11 +72,16 @@ export async function createEntity(key: string, fd: FormData) {
     await sql.begin(async (tx) => {
       await assertRefsEffective(tx, key, vals, start);
       await validateEntity(tx, key, vals, { id: null, date: start });
-      const [b] = await tx`insert into ${tx(e.table)} (enterprise_id, code, created_by) values (${u.enterpriseId}, ${o.code!.toUpperCase()}, ${u.username}) returning id`;
+      // automatic codes (Enterprise › Code Generation) are taken here, inside the transaction
+      const code = auto ? await takeCode(tx as unknown as Tx, u.enterpriseId, key) : o.code!.toUpperCase();
+      const [dup] = await tx`select 1 from ${tx(e.table)} where enterprise_id = ${u.enterpriseId} and upper(code) = upper(${code})`;
+      if (dup) throw new Error(`The code ${code} is already used by another ${e.label.toLowerCase()}`);
+      const [b] = await tx`insert into ${tx(e.table)} (enterprise_id, code, created_by) values (${u.enterpriseId}, ${code}, ${u.username}) returning id`;
       id = b.id;
       await tx`insert into ${tx(e.table + '_f')} ${tx({ id, effective_start_date: start, ...vals, created_by: u.username, last_updated_by: u.username })}`;
     });
-    return { to: `/setup/${key}/${id}`, msg: `${title(e, vals.name)} has been created.` };
+    const [made] = await sql`select code from ${sql(e.table)} where id = ${id}`;
+    return { to: `/setup/${key}/${id}`, msg: `${title(e, vals.name)} has been created${auto ? ` with code ${made?.code}` : ''}.` };
   });
 }
 

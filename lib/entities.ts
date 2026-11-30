@@ -94,6 +94,7 @@ const E: Entity[] = [
     description: 'Training batches within a branch.', parentRef: { field: 'branch_id', entity: 'branches' },
     fields: [
       { name: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', required: true, list: true },
+      { name: 'location_id', label: 'Location', type: 'ref', ref: 'locations', list: true, help: 'Where the class trains' },
       { name: 'duration_type_code', label: 'Class Duration', type: 'lookup', lookup: 'CLASS_DURATION_TYPE', required: true, list: true, help: 'Fixed: in & out time · Flexible: min & max duration · Hybrid: training days only' },
       { name: 'start_time', label: 'In Time', type: 'time', required: true, list: true, showWhen: { field: 'duration_type_code', values: ['FIXED'] } },
       { name: 'end_time', label: 'Out Time', type: 'time', required: true, list: true, showWhen: { field: 'duration_type_code', values: ['FIXED'] } },

@@ -3,7 +3,9 @@ import { sql } from '@/lib/db';
 import { getAsOf } from '@/lib/asof';
 import { lookupOptions } from '@/lib/lookups';
 import { PageHeader, Flash, Field, Select, type SP } from '@/components/ui';
-import { saveEnterprise } from '../actions';
+import { saveEnterprise, saveCodeRules } from '../actions';
+import { CODE_ENTITIES, codeRules, previewCode } from '@/lib/structureCodes';
+import { getEntity } from '@/lib/entities';
 import { EditableForm } from '@/components/EditMode';
 
 export default async function EnterprisePage({ searchParams }: { searchParams: SP }) {
@@ -15,7 +17,7 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
   const [countries, currencies, zones] = [await lookupOptions('COUNTRY', asOf), await lookupOptions('CURRENCY', asOf), await lookupOptions('TIMEZONE', asOf)];
   const locked = e.code_locked_flag === 'Y';
   return (
-    <div className="max-w-4xl">
+    <div className="max-w-5xl">
       <PageHeader title="Enterprise" subtitle="Top of the enterprise structure: Enterprise → Division → Legal Employer → Business Unit → Class → Section. Academic years are defined at this level." />
       <Flash sp={await searchParams} />
       <EditableForm action={saveEnterprise} canEdit={write}>
@@ -41,6 +43,39 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
           )}
         </div>
       </EditableForm>
+      <CodeGeneration />
     </div>
   );
+
+  async function CodeGeneration() {
+    const rules = await codeRules(u.enterpriseId);
+    const next = new Map(await Promise.all(CODE_ENTITIES.map(async (k) => [k, await previewCode(u.enterpriseId, k)] as const)));
+    const seps: [string, string][] = [['-', '-  (BR-001)'], ['', 'none (BR001)'], ['_', '_  (BR_001)'], ['/', '/  (BR/001)'], ['.', '.  (BR.001)']];
+    return (
+      <div className="mt-6">
+        <h2 className="h2">Code Generation</h2>
+        <p className="muted mb-2">For each kind of record, choose whether its code is typed by the user (Manual) or generated (Automatic): prefix, separator, number length and the starting number – e.g. BR - 3 digits from 1 gives BR-001, BR-002 … Codes already in use are skipped.</p>
+        <EditableForm action={saveCodeRules} canEdit={write}>
+          <div className="overflow-x-auto">
+            <table className="tbl">
+              <thead><tr><th>Record</th><th>Code</th><th>Prefix</th><th>Separator</th><th>Number length</th><th>Starting number</th><th>Next code</th></tr></thead>
+              <tbody>{CODE_ENTITIES.map((k) => {
+                const r = rules.get(k);
+                return (
+                  <tr key={k}>
+                    <td className="font-medium">{getEntity(k)!.label}</td>
+                    <td><select name={`m_${k}`} defaultValue={r?.method_code ?? 'MANUAL'} className="input w-32" aria-label={`${getEntity(k)!.label} code`}><option value="MANUAL">Manual</option><option value="AUTO">Automatic</option></select></td>
+                    <td><input name={`p_${k}`} defaultValue={r?.prefix ?? ''} maxLength={10} placeholder="e.g. BR" className="input w-24 uppercase" aria-label={`${getEntity(k)!.label} prefix`} /></td>
+                    <td><select name={`s_${k}`} defaultValue={r ? r.separator ?? '' : '-'} className="input w-36" aria-label={`${getEntity(k)!.label} separator`}>{seps.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></td>
+                    <td><input name={`d_${k}`} type="number" min="1" max="10" defaultValue={r?.digits ?? 3} className="input w-20" aria-label={`${getEntity(k)!.label} length`} /></td>
+                    <td><input name={`n_${k}`} type="number" min="0" defaultValue={r?.start_no ?? 1} className="input w-24" aria-label={`${getEntity(k)!.label} start`} /></td>
+                    <td className="font-mono text-sm">{next.get(k) ?? <span className="font-sans text-xs text-slate-400">typed by the user</span>}</td>
+                  </tr>);
+              })}</tbody>
+            </table>
+          </div>
+        </EditableForm>
+      </div>
+    );
+  }
 }
