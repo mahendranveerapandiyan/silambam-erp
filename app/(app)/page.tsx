@@ -1,4 +1,5 @@
 import { EVENTS_ENABLED } from '@/lib/features';
+import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -12,6 +13,7 @@ import { addMonths } from '@/lib/util';
 
 export default async function Dashboard() {
   const u = await requirePriv('CD_DASHBOARD_PRV');
+  const ctl = await enterpriseControls(u);
   const today = todayISO();
   const E = u.enterpriseId;
   const L = await lk();
@@ -88,7 +90,7 @@ export default async function Dashboard() {
         <div className="card xl:col-span-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="h2 mb-0">Fees by Month{ay ? ` · ${ay.name}` : ''}</h2>
-            <Link href="/fees/summary" className="btn btn-sm">Fee summary</Link>
+            {ctl.feesOff ? <span className="btn btn-sm cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Fee summary</span> : <Link href="/fees/summary" className="btn btn-sm">Fee summary</Link>}
           </div>
           <GroupedBars data={feeBars} aLabel="Collected" bLabel="Due" fmt={(n) => money(n)} />
           <details className="mt-3 text-sm"><summary className="cursor-pointer text-slate-500">Table view</summary>

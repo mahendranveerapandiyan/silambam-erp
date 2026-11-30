@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { requireUser, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { menuFor } from '@/lib/menu';
+import { enterpriseControls, applyControls } from '@/lib/controls';
 import { enterpriseInfo } from '@/lib/theme';
 import { NavLinks } from '@/components/NavLinks';
 import { Icon } from '@/components/icons';
@@ -13,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // portal-only users (parents / students) use the separate portal layout
   if (!can(u, 'CD_DASHBOARD_PRV') && !can(u, 'CD_MY_PROFILE_PRV') && can(u, 'CD_PORTAL_PRV')) redirect('/portal');
   const ent = await enterpriseInfo(u.enterpriseId);
-  const menu = menuFor(u.privs);
+  const menu = applyControls(menuFor(u.privs), await enterpriseControls(u));
   const [photo] = u.personId ? await sql`select 1 from person_photo where person_id = ${u.personId}` : [];
   const roles = u.roles.length ? (await sql`select string_agg(name, ' · ' order by name) n from app_role where code in ${sql(u.roles)}`)[0]?.n : '';
   const initials = u.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();

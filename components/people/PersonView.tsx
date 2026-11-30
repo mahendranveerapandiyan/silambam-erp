@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth';
 import { can } from '@/lib/auth';
+import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
 import { sql } from '@/lib/db';
 import { assignmentBase, assignmentFor, personDetail, deletionBlockers, managerOf, type PersonKind } from '@/lib/people';
 import { datedRefOptions, nameOn } from '@/lib/dt';
@@ -38,6 +39,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const mgr = kind === 'STAFF' && a ? await managerOf(personId, asOf) : null;
   const L = await lk();
   const stu = kind === 'STUDENT';
+  const ctl = await enterpriseControls(u);
   const base = stu ? '/students' : '/staff';
   const tab = typeof sp.tab === 'string' ? sp.tab : 'overview';
   const back = here(`${base}/${personId}`, sp);
@@ -59,7 +61,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           {canAct && (a?.system_status_code === 'INACTIVE'
             ? <Link href={`${base}/${personId}/action`} className="btn btn-primary">{stu ? 'Re-admit ▸' : 'Rehire ▸'}</Link>
             : <Link href={`${base}/${personId}/action`} className="btn btn-primary">Actions ▸</Link>)}
-          {stu && can(u, 'CD_FEE_COLLECT_PRV', 'READ') && <Link href={`/fees/students/${personId}`} className="btn">Fees</Link>}
+          {stu && can(u, 'CD_FEE_COLLECT_PRV', 'READ') && (ctl.feesOff ? <span className="btn cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Fees</span> : <Link href={`/fees/students/${personId}`} className="btn">Fees</Link>)}
           <Link href={`${base}/${personId}/card`} className="btn">ID Card</Link>
           <Link href={base} className="btn">Back</Link>
         </>}
@@ -104,7 +106,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
             <Info label="Exception">{money(t.exempted)}</Info><Info label="Pending"><span className={t.balance > 0 ? 'font-bold text-red-700' : ''}>{money(t.balance)}</span></Info>
             <Info label="Overdue (carried forward)"><span className={overdue > 0 ? 'font-bold text-red-700' : ''}>{money(overdue)}</span></Info>
           </div>
-          <Link href={`/fees/students/${personId}`} className="btn btn-sm mt-3">Open fee page</Link>
+          {ctl.feesOff ? <span className="btn btn-sm mt-3 cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Open fee page</span> : <Link href={`/fees/students/${personId}`} className="btn btn-sm mt-3">Open fee page</Link>}
         </div>
       );
     }
@@ -414,7 +416,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       <div className="card overflow-x-auto">
         <div className="mb-3 flex flex-wrap items-center gap-4 text-sm">
           <span>Due <b>{money(t.due)}</b></span><span>Paid <b>{money(t.paid)}</b></span><span>Exception <b>{money(t.exempted)}</b></span><span>Pending <b className="text-red-700">{money(t.balance)}</b></span>
-          <Link href={`/fees/students/${personId}`} className="btn btn-primary btn-sm ml-auto">Collect / manage fees</Link>
+          {ctl.feesOff ? <span className="btn btn-primary btn-sm ml-auto cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Collect / manage fees</span> : <Link href={`/fees/students/${personId}`} className="btn btn-primary btn-sm ml-auto">Collect / manage fees</Link>}
         </div>
         <table className="tbl"><thead><tr><th>Due</th><th>Fee</th><th>Period</th><th>Amount</th><th>Paid</th><th>Exception</th><th>Balance</th><th>Status</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.due_date)}</td><td>{r.description}</td><td>{r.period_label}</td><td>{money(r.amount)}</td><td>{money(r.paid_amount)}</td><td>{money(r.exempted_amount)}</td><td>{money(r.balance_amount)}</td><td><Badge color={STATUS_COLOR[r.payment_status]}>{L('FEE_PAYMENT_STATUS', r.payment_status)}</Badge></td></tr>)}</tbody></table>

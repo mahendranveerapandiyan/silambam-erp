@@ -103,6 +103,7 @@ export async function saveEnterprise(fd: FormData) {
       registration_number = ${o.registration_number}, tax_number = ${o.tax_number},
       country_code = ${o.country_code}, currency_code = ${o.currency_code}, timezone = ${o.timezone ?? 'Asia/Kolkata'},
       address = ${o.address}, phone = ${o.phone}, email = ${o.email}, website = ${o.website},
+      incharge_fees_flag = ${o.incharge_fees_flag === 'Y' ? 'Y' : 'N'}, staff_admission_flag = ${o.staff_admission_flag === 'Y' ? 'Y' : 'N'},
       last_updated_by = ${u.username}, last_update_date = now(), object_version_number = object_version_number + 1 where id = ${u.enterpriseId}`;
     if (logo) await sql`update enterprise set logo_mime = ${logo.mime}, logo_data = ${logo.data} where id = ${u.enterpriseId}`;
     if (o.remove_logo === 'Y') await sql`update enterprise set logo_mime = null, logo_data = null where id = ${u.enterpriseId}`;

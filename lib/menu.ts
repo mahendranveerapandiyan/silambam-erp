@@ -1,7 +1,7 @@
 import { EVENTS_ENABLED } from './features';
 // Menu: every item is a task guarded by its own privilege (VIEW shows it).
 /** `hideWith`: not shown to users who hold that privilege with write access (they have a better task). */
-export type MenuItem = { label: string; href: string; priv: string; hideWith?: string };
+export type MenuItem = { label: string; href: string; priv: string; hideWith?: string; disabled?: string };
 export type MenuGroup = { label: string; items: MenuItem[] };
 
 const lk = (t: string, label: string, priv: string): MenuItem => ({ label, href: `/config/lookups/${t}`, priv });

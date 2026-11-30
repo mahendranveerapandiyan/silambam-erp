@@ -22,7 +22,11 @@ export function NavLinks({ menu }: { menu: MenuGroup[] }) {
               <span className="text-slate-500 transition group-open:rotate-90"><Icon name="chevron" className="h-4 w-4" /></span>
             </summary>
             <div className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
-              {g.items.map((i) => (
+              {g.items.map((i) => i.disabled ? (
+                <span key={i.href} title={i.disabled} aria-disabled="true" className="flex cursor-not-allowed items-center justify-between rounded-lg px-3 py-1.5 text-slate-600">
+                  {i.label}<Icon name="lock" className="h-3.5 w-3.5" />
+                </span>
+              ) : (
                 <Link key={i.href} href={i.href} onClick={close}
                   className={`block rounded-lg px-3 py-1.5 transition ${isActive(i.href) ? 'bg-[var(--accent-color)] font-semibold text-white shadow-[0_4px_14px_rgba(14,165,233,0.35)]' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
                   {i.label}

@@ -37,6 +37,13 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
           <Field label="Website"><input name="website" defaultValue={e.website ?? ''} className="input" /></Field>
           <Field label="Address" className="sm:col-span-2 lg:col-span-3"><textarea name="address" defaultValue={e.address ?? ''} className="input" rows={2} /></Field>
           <Field label="Logo (PNG/JPG, max 2 MB)"><input type="file" name="logo" accept="image/*" className="input" /></Field>
+          <div className="sm:col-span-2 lg:col-span-3 rounded border border-slate-200 p-3">
+            <span className="label">Controls</span>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="incharge_fees_flag" value="Y" defaultChecked={e.incharge_fees_flag !== 'N'} className="mt-1" />
+              <span><b>Fees are managed by class incharges</b><span className="block text-xs text-slate-500">Ticked: class incharges use the fee entries their role allows. Unticked: the fee menu entries and fee buttons are disabled (greyed, with a lock) for class incharges – their role privileges stay as they are. Administrators and accountants are not affected.</span></span></label>
+            <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" name="staff_admission_flag" value="Y" defaultChecked={e.staff_admission_flag !== 'N'} className="mt-1" />
+              <span><b>Staff can admit students</b><span className="block text-xs text-slate-500">Ticked: staff and incharges use the Admission Form (sent for approval). Unticked: the Admission Form menu entry and button are disabled for everyone except administrators – role privileges stay as they are.</span></span></label>
+          </div>
           {e.has_logo && (
             <div className="flex items-end gap-3"><img src={e.logo_url} alt="logo" className="h-14 rounded border bg-white p-1" />
               <label className="flex items-center gap-1 text-sm"><input type="checkbox" name="remove_logo" value="Y" /> Remove logo</label></div>
