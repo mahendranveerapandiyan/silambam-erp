@@ -1,3 +1,4 @@
+import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -92,7 +93,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
     if (stu) {
       const d = await sql`select * from fee_demand_v where person_id = ${personId}`;
       const t = totals(d);
-      const overdue = d.filter((r) => r.cancelled_flag === 'N' && Number(r.balance_amount) > 0 && r.due_date < asOf).reduce((s, r) => s + Number(r.balance_amount), 0);
+      const overdue = d.filter((r) => r.cancelled_flag === 'N' && Number(r.balance_amount) > 0 && r.due_date <= monthEndISO(asOf)).reduce((s, r) => s + Number(r.balance_amount), 0);
       feeBox = (
         <div className="card">
           <h2 className="h2">Fees</h2>
@@ -107,8 +108,8 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           )}
           <div className="grid grid-cols-2 gap-3">
             <Info label="Total Due">{money(t.due)}</Info><Info label="Paid">{money(t.paid)}</Info>
-            <Info label="Exception">{money(t.exempted)}</Info><Info label="Pending"><span className={t.balance > 0 ? 'font-bold text-red-700' : ''}>{money(t.balance)}</span></Info>
-            <Info label="Overdue (carried forward)"><span className={overdue > 0 ? 'font-bold text-red-700' : ''}>{money(overdue)}</span></Info>
+            <Info label="Exception">{money(t.exempted)}</Info><Info label="Pending (incl. upcoming)">{money(t.balance)}</Info>
+            <Info label="Overdue (till this month)"><span className={overdue > 0 ? 'font-bold text-red-700' : ''}>{money(overdue)}</span></Info>
           </div>
           {ctl.feesOff ? <span className="btn btn-sm mt-3 cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Open fee page</span> : <Link href={`/fees/students/${personId}`} className="btn btn-sm mt-3">Open fee page</Link>}
         </div>

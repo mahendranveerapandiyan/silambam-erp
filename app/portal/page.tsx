@@ -5,7 +5,7 @@ import { sql } from '@/lib/db';
 import { assignmentFor, personDetail } from '@/lib/people';
 import { lk } from '@/lib/lookups';
 import { paymentQrsFor, totals } from '@/lib/fees';
-import { fmtDate, money, todayISO } from '@/lib/util';
+import { fmtDate, money, todayISO, monthEndISO } from '@/lib/util';
 import { Badge, Empty, Flash, STATUS_COLOR, type SP, s } from '@/components/ui';
 
 export default async function Portal({ searchParams }: { searchParams: SP }) {
@@ -29,7 +29,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
   const pct = (rows: any[]) => { const t = rows.filter((r) => r.tag !== 'EXCLUDE').length; return t ? Math.round((rows.filter((r) => r.tag === 'PRESENT').length + rows.filter((r) => r.tag === 'HALF').length / 2) / t * 100) : null; };
   const demands = await sql`select * from fee_demand_v where person_id = ${id} and cancelled_flag = 'N' order by due_date`;
   const t = totals(demands);
-  const overdue = demands.filter((d) => Number(d.balance_amount) > 0 && d.due_date < today).reduce((x, d) => x + Number(d.balance_amount), 0);
+  const overdue = demands.filter((d) => Number(d.balance_amount) > 0 && d.due_date <= monthEndISO(today)).reduce((x, d) => x + Number(d.balance_amount), 0);
   const payments = await sql`select * from fee_payment where person_id = ${id} and status_code = 'ACTIVE' order by payment_date desc limit 20`;
   const qrs = await paymentQrsFor(id, today);
   const exams = await sql`select c.*, e.name, e.exam_date, e.exam_type_code, e.status_code exam_status from exam_candidate c join exam e on e.id = c.exam_id where c.person_id = ${id} order by e.exam_date desc`;
@@ -51,7 +51,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Attendance this month</div><div className="text-xl font-bold">{pct(thisMonth) ?? '—'}{pct(thisMonth) !== null && '%'}</div><div className="muted">{thisMonth.length} day(s) recorded</div></div>
         <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Attendance this year</div><div className="text-xl font-bold">{pct(att) ?? '—'}{pct(att) !== null && '%'}</div></div>
-        <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Fees Pending</div><div className={`text-xl font-bold ${t.balance > 0 ? 'text-red-700' : ''}`}>{money(t.balance)}</div><div className="muted">{money(overdue)} overdue</div></div>
+        <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Fees Pending</div><div className={`text-xl font-bold ${overdue > 0 ? 'text-red-700' : ''}`}>{money(t.balance)}</div><div className="muted">{money(overdue)} overdue till this month · rest upcoming</div></div>
         <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Fees Paid</div><div className="text-xl font-bold text-green-700">{money(t.paid)}</div><div className="muted">{money(t.exempted)} exception</div></div>
       </div>
       <div className="grid gap-4 md:grid-cols-[1fr_16rem]">

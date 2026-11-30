@@ -1,3 +1,4 @@
+import { monthEndISO } from '@/lib/util';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getAsOf } from '@/lib/asof';
@@ -32,7 +33,7 @@ export default async function FeeSummary({ searchParams }: { searchParams: SP })
       ${bu ? sql`and d.business_unit_id = ${bu}` : sql``} ${ft ? sql`and d.fee_type_code = ${ft}` : sql``}
       ${u.roles.includes('ADMIN') || u.roles.includes('ACCOUNTANT') ? sql`` : studentScopeSql(u, asOf)}`;
   const agg = sql`coalesce(sum(d.amount),0) due, coalesce(sum(d.paid_amount),0) paid, coalesce(sum(d.exempted_amount),0) exempted, coalesce(sum(d.balance_amount),0) balance,
-    coalesce(sum(d.balance_amount) filter (where d.due_date < ${today}),0) overdue`;
+    coalesce(sum(d.balance_amount) filter (where d.due_date <= ${monthEndISO(today)}),0) overdue`;
   const [tot] = await sql`select ${agg}, count(distinct d.person_id)::int students ${base}`;
   const byBu = await sql`select (select name from business_unit_f b where b.id = d.business_unit_id order by effective_start_date desc limit 1) name, ${agg} ${base} group by d.business_unit_id order by 1`;
   const byType = await sql`select d.fee_type_code, ${agg} ${base} group by d.fee_type_code order by 1`;

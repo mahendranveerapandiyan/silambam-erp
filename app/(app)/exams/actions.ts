@@ -1,4 +1,5 @@
 'use server';
+import { examPublished } from '@/lib/notifications';
 import { sql, type Tx } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, addDays, todayISO } from '@/lib/util';
@@ -148,7 +149,7 @@ export async function publishResults(examId: string, fd: FormData) {
     const o = formObj(fd);
     const date = exam.promotion_date ?? o.promotion_date ?? todayISO();
     const toAy = exam.promotion_ay_id ?? null;
-    let promoted = 0, published = 0;
+    let promoted = 0, published = 0, pubIds: string[] = [];
     await sql.begin(async (tx) => {
       if (exam.outcome_code === 'PROMOTE' && o.promote === 'Y' && exam.exam_scope !== 'CLASS') {
         const action = await actionByType(u.enterpriseId, 'STUDENT', 'PROMOTION', date);
@@ -171,9 +172,10 @@ export async function publishResults(examId: string, fd: FormData) {
       await applyGrades(tx as unknown as typeof sql, examId);
       const pub = await tx`update exam_candidate set published_flag = 'Y' where exam_id = ${examId} and published_flag = 'N' returning id`;
       if (!pub.length) throw new Error('All results of this exam are already published');
-      published = pub.length;
+      published = pub.length; pubIds = pub.map((r) => String(r.id));
       await tx`update exam set status_code = 'PUBLISHED', last_updated_by = ${u.username}, last_update_date = now() where id = ${examId}`;
     });
+    await examPublished(u, exam as { id: string; name: string }, pubIds);
     const [ayn] = toAy ? await sql`select name from academic_year where id = ${toAy}` : [];
     return { msg: `${exam.name} results of ${published} student(s) have been published${promoted ? ` · ${promoted} student(s) promoted effective ${date}${ayn ? ` into ${ayn.name}` : ''}` : ' and recorded on the student profiles'}.` };
   });

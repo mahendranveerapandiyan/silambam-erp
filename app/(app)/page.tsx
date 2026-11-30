@@ -1,3 +1,4 @@
+import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
 import Link from 'next/link';
@@ -26,7 +27,7 @@ export default async function Dashboard() {
   const [att] = await sql`select count(*)::int marked, count(*) filter (where sa.status_code in ('P','L'))::int present from student_attendance sa
     join assignment_f af on af.id = sa.assignment_id and ${today}::date between af.effective_start_date and af.effective_end_date
     where sa.attendance_date = ${today} ${scope}`;
-  const [fees] = await sql`select coalesce(sum(d.balance_amount),0) pending, coalesce(sum(d.balance_amount) filter (where d.due_date < ${today}),0) overdue
+  const [fees] = await sql`select coalesce(sum(d.balance_amount),0) pending, coalesce(sum(d.balance_amount) filter (where d.due_date <= ${monthEndISO(today)}),0) overdue
     from fee_demand_v d join assignment a on a.person_id = d.person_id and a.assignment_type = 'STUDENT'
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     where d.enterprise_id = ${E} and d.cancelled_flag = 'N' ${scope}`;

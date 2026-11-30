@@ -1,3 +1,4 @@
+import { monthEndISO } from '@/lib/util';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getAsOf } from '@/lib/asof';
 import { sql } from '@/lib/db';
@@ -50,7 +51,7 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
         join assignment_status_f st on st.id = af.assignment_status_id and ${today}::date between st.effective_start_date and st.effective_end_date
         where a.assignment_type = 'STAFF' and af.business_unit_id = b.id and st.system_status_code = 'ACTIVE')::int staff,
       (select coalesce(sum(amount),0) from fee_payment p where p.business_unit_id = b.id and p.status_code = 'ACTIVE' and to_char(payment_date, 'YYYY-MM') = ${month})::float collected,
-      (select coalesce(sum(balance_amount),0) from fee_demand_v d where d.business_unit_id = b.id and d.cancelled_flag = 'N' and d.due_date <= ${today})::float overdue,
+      (select coalesce(sum(balance_amount),0) from fee_demand_v d where d.business_unit_id = b.id and d.cancelled_flag = 'N' and d.due_date <= ${monthEndISO(today)})::float overdue,
       (select coalesce(sum(amount),0) from finance_txn t where t.business_unit_id = b.id and t.txn_kind = 'EXPENSE' and to_char(txn_date, 'YYYY-MM') = ${month})::float expense,
       (select count(*) filter (where status_code in ('P','L'))::float / nullif(count(*), 0) * 100 from student_attendance sa where sa.business_unit_id = b.id and sa.attendance_date = ${today}) att
     from business_unit b join business_unit_f f on f.id = b.id and ${today}::date between f.effective_start_date and f.effective_end_date

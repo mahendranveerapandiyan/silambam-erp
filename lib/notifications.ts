@@ -106,3 +106,28 @@ export async function studentAdded(tx: Tx, u: SessionUser, personId: string, dat
     }));
   } catch (e) { console.error('FYI notification failed', e); }
 }
+
+/**
+ * Exam results published: each student (their own login and their parents' logins) is told their
+ * result, and every class incharge is told the exam's results are out. Never fails the publish.
+ */
+export async function examPublished(u: SessionUser, exam: { id: string | number; name: string }, candidateIds: (string | number)[]) {
+  try {
+    if (!candidateIds.length) return;
+    const E = u.enterpriseId;
+    const cands = await sql`select c.person_id, c.result_code, c.percentage, c.grade_rating,
+        (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = c.person_id order by effective_start_date desc limit 1) full_name,
+        (select meaning from lookup_value where lookup_type = 'EXAM_RESULT' and lookup_code = c.result_code) result_name
+      from exam_candidate c where c.id in ${sql(candidateIds.map(String))}`;
+    for (const c of cands) {
+      const users = (await sql`select id from user_account where person_id = ${c.person_id} and active_flag = 'Y'
+        union select a.user_id from user_student_access a join user_account ua on ua.id = a.user_id and ua.active_flag = 'Y' where a.person_id = ${c.person_id}`).map((r) => String(r.id));
+      const res = [c.result_name ?? c.result_code, c.percentage !== null ? `${Number(c.percentage)}%` : null, c.grade_rating ? `grade ${c.grade_rating}` : null].filter(Boolean).join(' · ');
+      await notify(sql, E, users, { category: 'INFO', title: `Result published: ${exam.name}`, body: `${c.full_name}: ${res || 'see the result'}`, link: `/portal?s=${c.person_id}`, actor: u.displayName });
+    }
+    const pass = cands.filter((c) => c.result_code === 'PASS').length, fail = cands.filter((c) => c.result_code === 'FAIL').length;
+    const incharges = (await sql`select distinct ua.id from user_account ua join user_role ur on ur.user_id = ua.id and ur.role_code = 'INCHARGE'
+      where ua.enterprise_id = ${E} and ua.active_flag = 'Y' and ua.id <> ${u.id}`).map((r) => String(r.id));
+    await notify(sql, E, incharges, { category: 'INFO', title: `Results published: ${exam.name}`, body: `${cands.length} student(s) · ${pass} passed${fail ? ` · ${fail} failed` : ''} – published by ${u.displayName}`, link: `/exams/${exam.id}?tab=results`, actor: u.displayName });
+  } catch (e) { console.error('Exam result notifications failed', e); }
+}

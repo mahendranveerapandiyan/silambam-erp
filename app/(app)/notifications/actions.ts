@@ -13,9 +13,9 @@ export async function markRead(id: string | null, fd: FormData) {
   redirect(String(fd.get('_back') || '/notifications'));
 }
 
-export async function clearRead() {
+export async function clearRead(fd: FormData) {
   const u = await requireUser();
   await sql`delete from notification where user_id = ${u.id} and read_at is not null`;
   revalidatePath('/', 'layout');
-  redirect('/notifications?ok=' + encodeURIComponent('Read notifications have been cleared.'));
+  redirect(String(fd.get('_back') || '/notifications').split('?')[0] + '?ok=' + encodeURIComponent('Read notifications have been cleared.'));
 }

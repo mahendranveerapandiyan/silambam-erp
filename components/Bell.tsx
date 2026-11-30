@@ -5,16 +5,16 @@ import { fmtDateTime } from '@/lib/util';
 import { Icon } from './icons';
 
 /** Header bell: unread count and the latest notifications (opens without JavaScript). */
-export async function Bell({ u }: { u: SessionUser }) {
+export async function Bell({ u, all = '/notifications', className = 'text-slate-600 hover:bg-slate-100' }: { u: SessionUser; all?: string; className?: string }) {
   const [{ n }] = await sql`select count(*)::int n from notification where user_id = ${u.id} and read_at is null`;
   const latest = await sql`select id, title, body, actor, created_at, read_at from notification where user_id = ${u.id} order by created_at desc, id desc limit 8`;
   return (
     <details className="relative" data-bell>
-      <summary className="relative flex cursor-pointer list-none items-center rounded-lg px-2.5 py-2 text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden" title="Notifications" aria-label={`Notifications${n ? ` (${n} unread)` : ''}`}>
+      <summary className={`relative flex cursor-pointer list-none items-center rounded-lg px-2.5 py-2 ${className} [&::-webkit-details-marker]:hidden`} title="Notifications" aria-label={`Notifications${n ? ` (${n} unread)` : ''}`}>
         <Icon name="bell" className="h-5 w-5" />
         {n > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[1.15rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-[1.15rem] text-white">{n > 99 ? '99+' : n}</span>}
       </summary>
-      <div className="absolute right-0 z-50 mt-1 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div className="absolute right-0 z-50 mt-1 w-80 text-slate-800 max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b px-3 py-2 text-sm"><b>Notifications</b>{n > 0 && <span className="text-xs text-slate-500">{n} unread</span>}</div>
         <ul className="max-h-96 divide-y overflow-y-auto">
           {latest.map((x) => (
@@ -26,7 +26,7 @@ export async function Bell({ u }: { u: SessionUser }) {
           ))}
           {!latest.length && <li className="px-3 py-6 text-center text-sm text-slate-500">No notifications yet.</li>}
         </ul>
-        <Link href="/notifications" className="block border-t px-3 py-2 text-center text-sm font-medium text-sky-700 hover:bg-slate-50">See all notifications</Link>
+        <Link href={all} className="block border-t px-3 py-2 text-center text-sm font-medium text-sky-700 hover:bg-slate-50">See all notifications</Link>
       </div>
     </details>
   );

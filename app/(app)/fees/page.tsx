@@ -1,3 +1,4 @@
+import { monthEndISO } from '@/lib/util';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getAsOf } from '@/lib/asof';
@@ -28,7 +29,7 @@ export default async function CollectFees({ searchParams }: { searchParams: SP }
     join assignment_f af on af.id = a.id and ${asOf}::date between af.effective_start_date and af.effective_end_date
     join person p on p.id = a.person_id ${personAsOf(asOf)}
     left join (select person_id, sum(amount) due, sum(paid_amount) paid, sum(exempted_amount) exempted, sum(balance_amount) balance,
-        sum(balance_amount) filter (where due_date < ${today}) overdue
+        sum(balance_amount) filter (where due_date <= ${monthEndISO(today)}) overdue
       from fee_demand_v d where d.enterprise_id = ${u.enterpriseId} and d.cancelled_flag = 'N' group by person_id) t on t.person_id = a.person_id
     where a.enterprise_id = ${u.enterpriseId} and a.assignment_type = 'STUDENT' ${studentScopeSql(u, asOf)}
       ${cls ? sql`and af.class_id = ${cls.split(':')[0]} and af.section_id = ${cls.split(':')[1]}` : sql``}
@@ -46,12 +47,12 @@ export default async function CollectFees({ searchParams }: { searchParams: SP }
         <form className="mb-3 grid gap-2 sm:grid-cols-4">
           <input name="q" defaultValue={q ?? ''} placeholder="Name, number or phone" className="input" />
           <Select name="cls" options={classes.map((c) => ({ value: `${c.class_id}:${c.section_id}`, label: c.label }))} value={cls} empty="All my classes" />
-          <select name="show" defaultValue={show} className="input"><option value="pending">With pending dues</option><option value="overdue">With overdue dues</option><option value="all">All students</option></select>
+          <select name="show" defaultValue={show} className="input"><option value="pending">With pending dues</option><option value="overdue">With overdue dues (till this month)</option><option value="all">All students</option></select>
           <AutoSubmit />
         </form>
         <div className="overflow-x-auto">
           <table className="tbl">
-            <thead><tr><th>Student</th><th>Class</th><th>Frequency</th><th className="text-right">Total Due</th><th className="text-right">Paid</th><th className="text-right">Exception</th><th className="text-right">Pending</th><th className="text-right">Overdue</th><th></th></tr></thead>
+            <thead><tr><th>Student</th><th>Class</th><th>Frequency</th><th className="text-right">Total Due</th><th className="text-right">Paid</th><th className="text-right">Exception</th><th className="text-right">Pending</th><th className="text-right" title="Unpaid fees due up to the end of this month">Overdue</th><th></th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.person_id}>
                 <td><div className="font-medium">{r.full_name}</div><div className="text-xs text-gray-500">{r.assignment_number} · {r.phone}</div></td>

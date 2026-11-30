@@ -5,6 +5,11 @@ import { friendlyError } from './db';
 export function todayISO(tz = 'Asia/Kolkata') {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
+/** Last day of the month of a date (YYYY-MM-DD). Fees due up to it and unpaid are overdue; later ones are upcoming. */
+export function monthEndISO(d: string) {
+  const x = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0));
+  return x.toISOString().slice(0, 10);
+}
 export function addDays(d: string, n: number) {
   const x = new Date(d + 'T00:00:00Z');
   x.setUTCDate(x.getUTCDate() + n);
