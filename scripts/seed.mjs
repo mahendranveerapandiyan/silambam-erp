@@ -64,7 +64,7 @@ const LOOKUPS = {
   PARTICIPATION: ['Participation Role', 'EVENTS', 'USER', null, [['PARTICIPANT', 'Participant'], ['PERFORMER', 'Performer'], ['CAPTAIN', 'Team Captain'], ['VOLUNTEER', 'Volunteer']]],
   ITEM_CATEGORY: ['Item Category', 'INVENTORY', 'USER', null, [['STICK', 'Silambam Stick'], ['UNIFORM', 'Uniform'], ['PROTECTIVE_GEAR', 'Protective Gear'], ['ACCESSORY', 'Accessory'], ['BOOK', 'Book / Material']]],
   UOM: ['Unit of Measure', 'INVENTORY', 'USER', null, [['EA', 'Each'], ['PAIR', 'Pair'], ['SET', 'Set']]],
-  STOCK_TXN_TYPE: ['Stock Transaction Type', 'INVENTORY', 'SYSTEM', null, [['RECEIPT', 'Stock Receipt'], ['SALE', 'Sale'], ['RETURN', 'Return'], ['ADJUSTMENT', 'Adjustment']]],
+  STOCK_TXN_TYPE: ['Stock Transaction Type', 'INVENTORY', 'SYSTEM', null, [['RECEIPT', 'Stock Receipt'], ['SALE', 'Sale'], ['RETURN', 'Return'], ['ADJUSTMENT', 'Adjustment'], ['INTERNAL_ISSUE', 'Internal Purchase – Issued'], ['PASS_ISSUE', 'Item Pass – Issued'], ['PASS_RETURN', 'Item Pass – Surrendered'], ['PASS_LOST', 'Item Pass – Lost / Damaged']]],
   INCOME_CATEGORY: ['Income Category', 'FINANCE', 'USER', null, [['DONATION', 'Donation'], ['SPONSORSHIP', 'Sponsorship'], ['EVENT_INCOME', 'Event Income'], ['INVENTORY_SALE', 'Equipment / Uniform Sales'], ['OTHER', 'Other Income']]],
   SALE_BUYER_TYPE: ['Sale Buyer Type', 'INVENTORY', 'SYSTEM', null, [['STUDENT', 'Student'], ['STAFF', 'Staff'], ['OTHER', 'Other']]],
   EXPENSE_CATEGORY: ['Expense Category', 'FINANCE', 'USER', null, [['RENT', 'Rent'], ['SALARY', 'Salary / Honorarium'], ['UTILITIES', 'Electricity & Utilities'], ['EQUIPMENT', 'Equipment Purchase'], ['EVENT', 'Event Expense'], ['TRAVEL', 'Travel'], ['MAINTENANCE', 'Maintenance'], ['MARKETING', 'Marketing'], ['OTHER', 'Other']]],
@@ -289,6 +289,7 @@ try {
   });
   // default FYI notification rules (Approval Rules › Student Added / Student Details Changed)
   await sql`select seed_fyi_rules(id) from enterprise`;
+  await sql`select seed_item_rules(id) from enterprise`;
   console.log(DEMO ? 'Seeded base configuration + demo data.' : 'Seeded base configuration.');
   console.log('Login: admin / admin123' + (DEMO ? '   |   incharge1 / pass123   |   parent1 / pass123' : ''));
 } catch (e) {

@@ -103,6 +103,14 @@ export const MENU: MenuGroup[] = [
     ],
   },
   {
+    label: 'Item Requests',
+    items: [
+      { label: 'My Item Requests', href: '/item-requests', priv: 'CD_ITEM_REQUEST_PRV' },
+      { label: 'Item Desk', href: '/item-requests/desk', priv: 'CD_ITEM_ISSUE_PRV' },
+      { label: 'Item Request Settings', href: '/item-requests/settings', priv: 'CD_ITEM_REQUEST_SETUP_PRV' },
+    ],
+  },
+  {
     label: 'Finance',
     items: [
       { label: 'Income & Expenses', href: '/finance', priv: 'CD_FINANCE_TXN_PRV' },

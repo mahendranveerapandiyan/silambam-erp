@@ -650,5 +650,32 @@
   "module": "Events",
   "defaults": {},
   "seq": 506
+ },
+ {
+  "code": "CD_ITEM_REQUEST_PRV",
+  "name": "Item Requests (request items)",
+  "module": "Inventory",
+  "defaults": {
+   "STAFF": "W",
+   "INCHARGE": "W",
+   "ACCOUNTANT": "W"
+  },
+  "seq": 620
+ },
+ {
+  "code": "CD_ITEM_ISSUE_PRV",
+  "name": "Item Request Desk (hand over / surrender)",
+  "module": "Inventory",
+  "defaults": {
+   "ACCOUNTANT": "W"
+  },
+  "seq": 625
+ },
+ {
+  "code": "CD_ITEM_REQUEST_SETUP_PRV",
+  "name": "Item Request Settings",
+  "module": "Inventory",
+  "defaults": {},
+  "seq": 630
  }
 ]

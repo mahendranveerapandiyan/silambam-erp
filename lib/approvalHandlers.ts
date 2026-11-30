@@ -2,6 +2,7 @@ import 'server-only';
 import type { Tx, Row } from './db';
 import { loadUserById } from './auth';
 import { hireInTx } from './hire';
+import { markApproved, history as itemHistory } from './itemRequests';
 
 /** What completes / cancels each process when its approval ends. */
 export type Handler = {
@@ -34,7 +35,26 @@ const setExemption = (status: string) => async (tx: Tx, req: Row, actor: string)
   await tx`update fee_exemption set status_code = ${status}, decided_by = ${actor}, decided_at = now() where id = ${req.ref_id} and status_code = 'PENDING'`;
 };
 
+/** Item Requests: approval makes them ready to hand over; rejection / withdrawal ends them. */
+const itemHandler: Handler = {
+  async onApprove(tx, req, actor) {
+    const r = await markApproved(tx, String(req.ref_id), actor);
+    return { resultRef: String(req.ref_id), message: r ? `${r.request_number} is approved – collect the items from the item / store incharge.` : 'Approved' };
+  },
+  async onReject(tx, req, actor) {
+    await tx`update item_request set status_code = 'REJECTED', decided_by = ${actor}, decided_at = now(), last_update_date = now() where id = ${req.ref_id} and status_code = 'PENDING'`;
+    await itemHistory(tx, req.ref_id, 'Rejected', actor);
+  },
+  async onWithdraw(tx, req, actor) {
+    await tx`update item_request set status_code = 'CANCELLED', last_update_date = now() where id = ${req.ref_id} and status_code = 'PENDING'`;
+    await itemHistory(tx, req.ref_id, 'Cancelled (approval withdrawn)', actor);
+  },
+  link: (req) => `/item-requests/${req.ref_id}`,
+};
+
 export const HANDLERS: Record<string, Handler> = {
+  ITEM_PURCHASE: itemHandler,
+  ITEM_PASS: itemHandler,
   STUDENT_ADMISSION: hireHandler('STUDENT'),
   STAFF_HIRE: hireHandler('STAFF'),
   FEE_EXCEPTION: {

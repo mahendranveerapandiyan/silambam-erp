@@ -12,7 +12,7 @@ export async function saveItem(id: string | null, fd: FormData) {
     const o = formObj(fd);
     if (!o.code || !o.name || !o.category_code) throw new Error('Code, name and category are required');
     const v = { code: o.code.toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, uom_code: o.uom_code ?? 'EA',
-      unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y' };
+      unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y' };
     if (id) await sql`update item set ${sql({ ...v, last_updated_by: u.username, last_update_date: new Date() })} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
     else await sql`insert into item ${sql({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })}`;
     return { to: '/inventory', msg: `${o.name} item has been ${id ? 'updated' : 'created'}.` };
@@ -68,6 +68,7 @@ async function sellToStudent(fd: FormData) {
     await sql.begin(async (tx) => {
       for (const l of lines) {
         const [it] = await tx`select * from item where id = ${l.item}`;
+        if (it?.for_sale_flag === 'N') throw new Error(`${it.name} is not for sale – staff borrow it with an Item Pass`);
         const [s] = await tx`select coalesce(sum(quantity),0) q from stock_txn where item_id = ${l.item} and business_unit_id = ${st.business_unit_id}`;
         if (Number(s.q) < l.qty) throw new Error(`${it.name}${it.size_label ? ' (' + it.size_label + ')' : ''}: only ${s.q} in stock at the student's branch`);
         const amount = Number(it.unit_price) * l.qty;
@@ -112,6 +113,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
       const ids: string[] = [];
       for (const l of lines) {
         const [it] = await tx`select * from item where id = ${l.item} and enterprise_id = ${u.enterpriseId}`;
+        if (it?.for_sale_flag === 'N') throw new Error(`${it.name} is not for sale – staff borrow it with an Item Pass`);
         if (!it) throw new Error('Item not found');
         const label = `${it.name}${it.size_label ? ' (' + it.size_label + ')' : ''}`;
         const [s] = await tx`select coalesce(sum(quantity),0) q from stock_txn where item_id = ${l.item} and business_unit_id = ${buId}`;

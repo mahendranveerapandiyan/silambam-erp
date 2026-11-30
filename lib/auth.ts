@@ -61,6 +61,9 @@ export async function loadUserById(userId: string): Promise<SessionUser | null> 
   if (u.person_id) {
     const [ex] = await sql`select 1 from exam_examiner x join exam e on e.id = x.exam_id where x.person_id = ${u.person_id} and e.status_code not in ('CANCELLED', 'DRAFT') limit 1`;
     if (ex) privs.CD_EXAM_EXAMINER = 3;
+    // holds the Item / Store Incharge responsibility → runs the Item Request desk (hand over / surrender)
+    const [ii] = await sql`select 1 from area_of_responsibility where person_id = ${u.person_id} and aor_type_code = 'ITEM_INCHARGE' and current_date between start_date and end_date limit 1`;
+    if (ii) privs.CD_ITEM_ISSUE_PRV = 3;
   }
   return {
     privs,

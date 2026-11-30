@@ -17,10 +17,10 @@ import { HANDLERS } from './approvalHandlers';
  *  transaction, so a failure leaves the request pending with the error shown.
  */
 
-export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION';
+export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION' | 'ITEM_PURCHASE' | 'ITEM_PASS';
 
 /** Processes that always need approval (a default Administrator step is used when no rule is active). */
-const ALWAYS: ProcessCode[] = ['STUDENT_ADMISSION', 'FEE_EXCEPTION'];
+const ALWAYS: string[] = ['STUDENT_ADMISSION', 'FEE_EXCEPTION', 'ITEM_PURCHASE', 'ITEM_PASS'];
 
 /** Details of a transaction that approval rule conditions test (e.g. FEE_TYPE, AMOUNT, BUSINESS_UNIT). */
 export type Facts = Record<string, string | number | null | undefined>;
@@ -138,6 +138,25 @@ async function advance(tx: Tx, req: Row, actor: string) {
       await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
         values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`;
     return 'PENDING' as const;
+  }
+  // a process that always needs approval is never approved by skipping everyone: an Administrator decides
+  if (ALWAYS.includes(req.process_code)) {
+    const [done] = await tx`select count(*) filter (where status_code = 'APPROVED')::int ok, count(*) filter (where step_label like 'Administrator%')::int fb from approval_task where request_id = ${req.id}`;
+    if (!done.ok && !done.fb) {
+      const admins = await resolveApprovers(tx, req, { approver_type: 'ROLE', approver_ref: 'ADMIN', approval_mode: 'ANY' });
+      if (admins.length) {
+        const stepNo = (req.current_step ?? 0) + 1;
+        await tx`update approval_request set current_step = ${stepNo} where id = ${req.id}`;
+        req.current_step = stepNo;
+        for (const a of admins) {
+          await tx`insert into approval_task (request_id, step_no, step_label, approver_user_id, approval_mode) values (${req.id}, ${stepNo}, 'Administrator (no approver found in the rule)', ${a}, 'ANY')`;
+          await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
+            values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`;
+        }
+        await history(tx, req.id, `Step ${stepNo}: nobody to approve in the rule – sent to the Administrators`, 'SYSTEM');
+        return 'PENDING' as const;
+      }
+    }
   }
   await complete(tx, req, actor);
   return 'APPROVED' as const;

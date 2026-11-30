@@ -13,7 +13,7 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_INVENTORY_SALE_PRV');
   const sp = await searchParams;
   const today = todayISO();
-  const items = await sql`select id, code, name, size_label, unit_price from item where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' order by name, size_label`;
+  const items = await sql`select id, code, name, size_label, unit_price from item where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and for_sale_flag = 'Y' order by name, size_label`;
   const students = (await sql`select a.assignment_number, ${fullName()} full_name from assignment a
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     join person p on p.id = a.person_id ${personAsOf(today)}
