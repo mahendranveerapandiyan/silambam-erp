@@ -5,6 +5,7 @@ import { sql } from '@/lib/db';
 import { lk, lookupOptions } from '@/lib/lookups';
 import { getAsOf } from '@/lib/asof';
 import { stepLabel, describeCondition, attributeSource } from '@/lib/approvals';
+import { FYI_PROCESSES } from '@/lib/fyiProcesses';
 import { refOptions } from '@/lib/dt';
 import { MultiPick } from '@/components/MultiPick';
 import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s as one } from '@/components/ui';
@@ -22,10 +23,13 @@ export default async function ApprovalRule({ params, searchParams }: { params: P
   if (!rule) notFound();
   const L = await lk();
   const steps = await sql`select * from approval_rule_step where rule_id = ${id} order by step_no`;
-  const labelled: any[] = await Promise.all(steps.map(async (s) => ({ ...(s as Record<string, any>), label: await stepLabel(sql, s) })));
+  const labelled: any[] = await Promise.all(steps.map(async (s) => ({ ...(s as Record<string, any>), label: (await stepLabel(sql, s)).replace(FYI_PROCESSES.includes(rule.process_code) ? / \((all must approve|any one)\)$/ : /$^/, '') })));
   const editing = steps.find((s) => String(s.id) === one(sp.step));
   const [processes, types, modes] = [await lookupOptions('APPROVAL_PROCESS', asOf), await lookupOptions('APPROVER_TYPE', asOf), await lookupOptions('APPROVAL_MODE', asOf)];
-  const outcomes = await lookupOptions('APPROVAL_OUTCOME', asOf);
+  const isFyi = FYI_PROCESSES.includes(rule.process_code);
+  // FYI processes only notify; approval processes never get the FYI outcome or the class-incharge recipient
+  const outcomes = (await lookupOptions('APPROVAL_OUTCOME', asOf)).filter((o) => (isFyi ? o.value === 'FYI' : o.value !== 'FYI'));
+  const stepTypes = types.filter((t) => isFyi || t.value !== 'CLASS_INCHARGE');
   const operators = await lookupOptions('APPROVAL_OPERATOR', asOf);
   // condition attributes of this process (lookup tag lists the processes)
   const attrRows = await sql`select lookup_code, meaning, tag from lookup_value where lookup_type = 'APPROVAL_ATTRIBUTE' and enabled_flag = 'Y' order by display_seq`;
@@ -99,14 +103,15 @@ export default async function ApprovalRule({ params, searchParams }: { params: P
           )}
         </div>
 
+        {isFyi && <div className="card border-sky-300 bg-sky-50 text-sm"><b>Notify only (FYI).</b> When this rule matches, everyone named in the steps below gets a notification under the bell – nobody has to approve anything. The person who made the change is never notified about their own change.</div>}
         {rule.outcome_code === 'AUTO' ? (
           <div className="card"><h2 className="h2">Outcome</h2><p className="text-sm">When this rule matches, <b>no approval is required</b> – the transaction is completed at once. Change the Outcome above to add approval steps.</p></div>
         ) : <>
         <div className="card overflow-x-auto">
-          <h2 className="h2">Steps</h2>
-          <p className="muted mb-2">Steps run in order. A step is done when one approver approves (Any) or every approver approves (All); a step without anyone to approve is skipped. The requester never approves their own request.</p>
+          <h2 className="h2">{isFyi ? 'Who is notified' : 'Steps'}</h2>
+          {isFyi ? <p className="muted mb-2">Everyone in every line below is told (all lines are notified at once).</p> : <p className="muted mb-2">Steps run in order. A step is done when one approver approves (Any) or every approver approves (All); a step without anyone to approve is skipped. The requester never approves their own request.</p>}
           <table className="tbl">
-            <thead><tr><th>Step</th><th>Approvers</th>{write && <th></th>}</tr></thead>
+            <thead><tr><th>{isFyi ? 'No.' : 'Step'}</th><th>{isFyi ? 'Recipients' : 'Approvers'}</th>{write && <th></th>}</tr></thead>
             <tbody>{labelled.map((s) => (
               <tr key={s.id} className={e && String(e.id) === String(s.id) ? 'bg-sky-50' : ''}>
                 <td className="w-16 font-semibold">{s.step_no}</td><td>{s.label}</td>
@@ -117,25 +122,25 @@ export default async function ApprovalRule({ params, searchParams }: { params: P
               </tr>
             ))}</tbody>
           </table>
-          {!steps.length && <Empty>No steps yet – add the first approver below.</Empty>}
+          {!steps.length && <Empty>{isFyi ? 'Nobody yet – add who should be told below.' : 'No steps yet – add the first approver below.'}</Empty>}
         </div>
 
         {write && (
           <form id="step" key={`step-${steps.length}-${e?.id ?? 'new'}`} action={saveStep.bind(null, id, e ? String(e.id) : null)} className="card">
             <Back to={back} />
-            <h2 className="h2">{e ? `Edit Step ${e.step_no}` : 'Add Step'}</h2>
+            <h2 className="h2">{isFyi ? (e ? `Edit Recipient ${e.step_no}` : 'Add Recipient') : e ? `Edit Step ${e.step_no}` : 'Add Step'}</h2>
             <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Step No. *"><input name="step_no" type="number" min={1} defaultValue={e?.step_no ?? steps.length + 1} required className="input" /></Field>
-              <Field label="Approver Type *"><Select name="approver_type" options={types} value={e?.approver_type ?? 'ROLE'} empty={false} /></Field>
+              <Field label={isFyi ? 'Notify *' : 'Approver Type *'}><Select name="approver_type" options={stepTypes} value={e?.approver_type ?? 'ROLE'} empty={false} /></Field>
               <div data-show-for-approver_type="USER"><Field label="User *"><Select name="ref_user" options={users} value={ref('USER')} required /></Field></div>
               <div data-show-for-approver_type="USER_GROUP"><Field label="User Group *" help="Configuration › User Groups"><Select name="ref_group" options={groups} value={ref('USER_GROUP')} required /></Field></div>
               <div data-show-for-approver_type="AOR"><Field label="Area of Responsibility *" help="People holding it on the day"><Select name="ref_aor" options={aors} value={ref('AOR')} required /></Field></div>
-              <div data-show-for-approver_type="MANAGER"><Field label="Manager Level *" help="1 = requester's manager, 2 = their manager …"><input name="ref_level" type="number" min={1} max={10} defaultValue={ref('MANAGER') ?? 1} required className="input" /></Field></div>
+              <div data-show-for-approver_type="MANAGER"><Field label="Manager Level *" help={isFyi ? '1 = manager of the person who made the change' : "1 = requester's manager, 2 = their manager …"}><input name="ref_level" type="number" min={1} max={10} defaultValue={ref('MANAGER') ?? 1} required className="input" /></Field></div>
               <div data-show-for-approver_type="ROLE"><Field label="Role *"><Select name="ref_role" options={roles} value={ref('ROLE') ?? 'ADMIN'} required /></Field></div>
-              <div data-show-for-approver_type="USER_GROUP,AOR,ROLE"><Field label="Approval *" help="When the group / AOR / role has several people"><Select name="approval_mode" options={modes} value={e?.approval_mode ?? 'ANY'} empty={false} /></Field></div>
+              {!isFyi && <div data-show-for-approver_type="USER_GROUP,AOR,ROLE"><Field label="Approval *" help="When the group / AOR / role has several people"><Select name="approval_mode" options={modes} value={e?.approval_mode ?? 'ANY'} empty={false} /></Field></div>}
             </div>
             <ShowFor select="approver_type" />
-            <div className="mt-3 flex gap-2"><button className="btn btn-primary">{e ? 'Save Step' : 'Add Step'}</button>{e && <Link href={back} className="btn">Cancel</Link>}</div>
+            <div className="mt-3 flex gap-2"><button className="btn btn-primary">{e ? (isFyi ? 'Save Recipient' : 'Save Step') : isFyi ? 'Add Recipient' : 'Add Step'}</button>{e && <Link href={back} className="btn">Cancel</Link>}</div>
           </form>
         )}
 

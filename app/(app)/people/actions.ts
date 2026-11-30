@@ -13,6 +13,8 @@ import { checkAor, aorRowsFromForm } from '@/lib/aor';
 import { assertStudentAccess, myClasses, seesAllStudents } from '@/lib/scope';
 import { hireInTx, guard, personVals, assignmentVals, createLogin, assertAssignmentRefs, PERSON_FIELDS, hashForRequest, type HireExtras } from '@/lib/hire';
 import { needsApproval, submitRequest } from '@/lib/approvals';
+import { assertStudentEdit, type StudentArea } from '@/lib/controls';
+import { studentChanged } from '@/lib/notifications';
 import { hireFacts } from '@/lib/approvalFacts';
 import type { HirePayload } from '@/lib/approvalHandlers';
 
@@ -23,6 +25,9 @@ import { generateStudentFees } from '@/lib/fees';
 import { assertEffective } from '@/lib/integrity';
 import { parseAttributes } from '@/lib/fields';
 import { readIdForm, validateIdentifier, assertIdUnique, insertIdentifier, normId, employerCountry, personEmployerCountry } from '@/lib/identifiers';
+
+/** FYI for student changes (Approval Rules › Student Details Changed). */
+const changed = (u: SessionUser, kind: PersonKind, personId: string, area: StudentArea, what: string) => (kind === 'STUDENT' ? studentChanged(u, personId, area, what) : Promise.resolve());
 
 const base = (k: PersonKind) => (k === 'STUDENT' ? '/students' : '/staff');
 
@@ -93,6 +98,7 @@ export async function updatePerson(kind: PersonKind, personId: string, fd: FormD
     const o = formObj(fd);
     if (!o.effective_date) throw new Error('Effective date is required');
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'PERSONAL');
     const [cur] = await sql`select attributes from person_f where id = ${personId} and ${o.effective_date}::date between effective_start_date and effective_end_date`;
     const vals: Record<string, any> = personVals(o);
     vals.attributes = await parseAttributes(u.enterpriseId, kind, fd, cur?.attributes ?? {});
@@ -100,6 +106,7 @@ export async function updatePerson(kind: PersonKind, personId: string, fd: FormD
       await dtChange(tx, 'person', personId, o.effective_date!, o.mode === 'CORRECT' ? 'CORRECT' : 'UPDATE', vals, u.username);
       await tx`update person set date_of_birth = ${o.date_of_birth} where id = ${personId}`;
     });
+    await changed(u, kind, personId, 'PERSONAL', `${o.mode === 'CORRECT' ? 'corrected' : 'updated'} from ${o.effective_date}`);
     return { msg: 'The personal details have been updated.' };
   });
 }
@@ -108,10 +115,12 @@ export async function uploadPhoto(kind: PersonKind, personId: string, fd: FormDa
   const u = await requirePriv(dirPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'PHOTO');
     const photo = await photoToJpeg(fd.get('photo'));
     if (!photo) throw new Error('Choose an image');
     await sql`insert into person_photo (person_id, mime, data) values (${personId}, ${photo.mime}, ${photo.data})
       on conflict (person_id) do update set mime = excluded.mime, data = excluded.data, last_update_date = now()`;
+    await changed(u, kind, personId, 'PHOTO', 'new photo uploaded');
     return { msg: 'The photo has been updated.' };
   });
 }
@@ -120,7 +129,9 @@ export async function regenerateQr(kind: PersonKind, personId: string, fd: FormD
   const u = await requirePriv(dirPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'PHOTO');
     await sql`update person set qr_token = ${crypto.randomBytes(12).toString('hex')} where id = ${personId}`;
+    await changed(u, kind, personId, 'PHOTO', 'new QR code issued (old ID cards no longer scan)');
     return { msg: 'New QR code issued. Old ID cards no longer scan.' };
   });
 }
@@ -129,9 +140,11 @@ export async function saveContact(kind: PersonKind, personId: string, contactId:
   const u = await requirePriv(dirPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'CONTACTS');
     const o = formObj(fd);
     if (o._delete && contactId) {
-      await sql`delete from person_contact where id = ${contactId} and person_id = ${personId}`;
+      const [c] = await sql`delete from person_contact where id = ${contactId} and person_id = ${personId} returning name`;
+      await changed(u, kind, personId, 'CONTACTS', `contact ${c?.name ?? ''} removed`);
       return { msg: 'The contact has been removed.' };
     }
     if (!o.name || !o.relationship_code) throw new Error('Relationship and name are required');
@@ -139,6 +152,7 @@ export async function saveContact(kind: PersonKind, personId: string, contactId:
     if (v.primary_flag === 'Y') await sql`update person_contact set primary_flag = 'N' where person_id = ${personId}`;
     if (contactId) await sql`update person_contact set ${sql({ ...v, last_updated_by: u.username, last_update_date: new Date() })} where id = ${contactId} and person_id = ${personId}`;
     else await sql`insert into person_contact ${sql({ person_id: personId, ...v, created_by: u.username })}`;
+    await changed(u, kind, personId, 'CONTACTS', `contact ${o.name} ${contactId ? 'updated' : 'added'}`);
     return { msg: `Contact ${o.name} has been ${contactId ? 'updated' : 'added'}.` };
   });
 }
@@ -151,6 +165,7 @@ export async function assignmentAction(kind: PersonKind, personId: string, fd: F
     const date = o.effective_date;
     if (!date || !o.action_id) throw new Error('Action and effective date are required');
     await guard(u, kind, personId, date);
+    await assertStudentEdit(u, kind, 'ASSIGNMENT');
     const action = await actionInfo(o.action_id, date);
     if (action.person_category !== kind) throw new Error('This action does not apply here');
     const [a] = await sql`select id from assignment where person_id = ${personId} and assignment_type = ${kind}`;
@@ -180,16 +195,20 @@ export async function assignmentAction(kind: PersonKind, personId: string, fd: F
       }, u.username),
     );
     if (terminating && kind === 'STAFF') await sql`update class_incharge set end_date = ${date} where person_id = ${personId} and end_date > ${date}`;
+    await changed(u, kind, personId, 'ASSIGNMENT', `${action.name} ${correcting ? 'corrected' : 'recorded'} effective ${date}`);
     return { to: `${base(kind)}/${personId}?tab=assignment`, msg: correcting ? `The ${action.name} record from ${cur.effective_start_date} has been corrected.` : `${action.name} has been recorded effective ${date}.` };
   });
 }
 
 export async function undoAssignment(kind: PersonKind, personId: string, fd: FormData) {
-  await requirePriv(actPriv(kind), 'WRITE');
+  const u = await requirePriv(actPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
+    await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'ASSIGNMENT');
     const [a] = await sql`select id from assignment where person_id = ${personId} and assignment_type = ${kind}`;
     const { dtDeleteLatest } = await import('@/lib/dt');
     await sql.begin((tx) => dtDeleteLatest(tx, 'assignment', a.id));
+    await changed(u, kind, personId, 'ASSIGNMENT', 'latest assignment change removed');
     return { msg: 'The latest assignment change has been removed.' };
   });
 }
@@ -206,6 +225,7 @@ export async function changeStartDate(kind: PersonKind, personId: string, fd: Fo
     const newDate = formObj(fd).new_date;
     if (!newDate) throw new Error('Choose the new date');
     await guard(u, kind, personId, newDate);
+    await assertStudentEdit(u, kind, 'ASSIGNMENT');
     const [a] = await sql`select * from assignment where person_id = ${personId} and assignment_type = ${kind}`;
     if (!a) throw new Error('No record found');
     const oldDate = a.original_start_date as string;
@@ -242,6 +262,7 @@ export async function changeStartDate(kind: PersonKind, personId: string, fd: Fo
         cancelled = lines.length;
       }
     });
+    await changed(u, kind, personId, 'ASSIGNMENT', `admission date changed from ${oldDate} to ${newDate}`);
     return { msg: `${kind === 'STUDENT' ? 'Admission' : 'Hire'} date has been changed to ${newDate}.${cancelled ? ` ${cancelled} unpaid fee line(s) before that date have been cancelled.` : ''}` };
   });
 }
@@ -303,11 +324,13 @@ export async function saveIdentifier(kind: PersonKind, personId: string, rowId: 
   const u = await requirePriv(dirPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'IDENTIFICATION');
     const o = formObj(fd);
     if (o._delete && rowId) {
       const [n] = await sql`select count(*)::int n from person_identifier where person_id = ${personId}`;
       if (n.n <= 1) throw new Error('At least one identification document must remain. Add the new one before removing this.');
       await sql`delete from person_identifier where id = ${rowId} and person_id = ${personId}`;
+      await changed(u, kind, personId, 'IDENTIFICATION', 'an identification document removed');
       return { msg: 'The identification document has been removed.' };
     }
     const x = readIdForm(o, 'idf');
@@ -326,6 +349,7 @@ export async function saveIdentifier(kind: PersonKind, personId: string, rowId: 
         await insertIdentifier(tx, u.enterpriseId, personId, x, primary || !any, u.username);
       }
     });
+    await changed(u, kind, personId, 'IDENTIFICATION', `${x.type} ${x.number.toUpperCase()} ${rowId ? 'updated' : 'added'}`);
     return { msg: 'The identification document has been saved.' };
   });
 }
@@ -335,11 +359,13 @@ export async function saveAor(kind: PersonKind, personId: string, aorId: string 
   const u = await requirePriv(actPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
     await guard(u, kind, personId, await getAsOf());
+    await assertStudentEdit(u, kind, 'AOR');
     const o = formObj(fd);
     if (o._delete) {
       const [r] = await sql`delete from area_of_responsibility where id = ${aorId} and person_id = ${personId} returning aor_type_code`;
       if (!r) throw new Error('Responsibility not found');
       const [m] = await sql`select meaning from lookup_value where lookup_type = ${kind === 'STUDENT' ? 'STUDENT_AOR' : 'STAFF_AOR'} and lookup_code = ${r.aor_type_code}`;
+      await changed(u, kind, personId, 'AOR', `responsibility ${m?.meaning ?? r.aor_type_code} deleted`);
       return { msg: `The responsibility ${m?.meaning ?? r.aor_type_code} has been deleted.` };
     }
     const [a] = await sql`select original_start_date from assignment where person_id = ${personId} and assignment_type = ${kind}`;
@@ -349,6 +375,7 @@ export async function saveAor(kind: PersonKind, personId: string, aorId: string 
     const vals = { aor_type_code: v.aor_type_code, academic_year_id: v.academic_year_id, start_date: v.start_date, end_date: v.end_date, remarks: v.remarks, last_updated_by: u.username, last_update_date: new Date() };
     if (aorId) await sql`update area_of_responsibility set ${sql(vals)} where id = ${aorId} and person_id = ${personId}`;
     else await sql`insert into area_of_responsibility ${sql({ ...vals, enterprise_id: u.enterpriseId, person_id: personId, person_category: kind, created_by: u.username })}`;
+    await changed(u, kind, personId, 'AOR', `responsibility ${v.meaning} ${aorId ? 'updated' : 'added'}`);
     return { msg: `The responsibility ${v.meaning} has been ${aorId ? 'updated' : 'added'}.` };
   });
 }

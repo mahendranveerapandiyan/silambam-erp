@@ -2,6 +2,7 @@
 import { imageToPng } from '@/lib/images';
 import bcrypt from 'bcryptjs';
 import { sql } from '@/lib/db';
+import { STUDENT_AREAS } from '@/lib/controls';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, fileToBytes, todayISO } from '@/lib/util';
 import { makeUsername, personLoginInfo } from '@/lib/usernames';
@@ -99,11 +100,16 @@ export async function saveEnterprise(fd: FormData) {
       const [tz] = await sql`select 1 from lookup_value where lookup_type = 'TIMEZONE' and lookup_code = ${o.timezone} and enabled_flag = 'Y'`;
       if (!tz) throw new Error('Choose a time zone from the list');
     }
+    // which student sections staff may change ('' = none)
+    const areas = fd.getAll('staff_student_area').map(String).filter((a) => (STUDENT_AREAS as readonly string[]).includes(a));
+    if (o.staff_student_edit_flag === 'Y' && !areas.length) throw new Error('Tick at least one student section staff may change, or untick "Staff can change student details".');
+    const staffEdit = o.staff_student_edit_flag === 'Y' ? areas.join(',') : '';
     await sql`update enterprise set code = ${code}, code_locked_flag = 'Y', name = ${o.name}, short_name = ${o.short_name},
       registration_number = ${o.registration_number}, tax_number = ${o.tax_number},
       country_code = ${o.country_code}, currency_code = ${o.currency_code}, timezone = ${o.timezone ?? 'Asia/Kolkata'},
       address = ${o.address}, phone = ${o.phone}, email = ${o.email}, website = ${o.website},
       incharge_fees_flag = ${o.incharge_fees_flag === 'Y' ? 'Y' : 'N'}, staff_admission_flag = ${o.staff_admission_flag === 'Y' ? 'Y' : 'N'},
+      staff_student_edit = ${staffEdit},
       last_updated_by = ${u.username}, last_update_date = now(), object_version_number = object_version_number + 1 where id = ${u.enterpriseId}`;
     if (logo) await sql`update enterprise set logo_mime = ${logo.mime}, logo_data = ${logo.data} where id = ${u.enterpriseId}`;
     if (o.remove_logo === 'Y') await sql`update enterprise set logo_mime = null, logo_data = null where id = ${u.enterpriseId}`;

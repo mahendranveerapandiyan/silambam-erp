@@ -1,3 +1,4 @@
+import { STUDENT_AREAS, AREA_LABEL } from '@/lib/controls';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { getAsOf } from '@/lib/asof';
@@ -43,6 +44,11 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
               <span><b>Fees are managed by class incharges</b><span className="block text-xs text-slate-500">Ticked: class incharges use the fee entries their role allows. Unticked: the fee menu entries and fee buttons are disabled (greyed, with a lock) for class incharges – their role privileges stay as they are. Administrators and accountants are not affected.</span></span></label>
             <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" name="staff_admission_flag" value="Y" defaultChecked={e.staff_admission_flag !== 'N'} className="mt-1" />
               <span><b>Staff can admit students</b><span className="block text-xs text-slate-500">Ticked: staff and incharges use the Admission Form (sent for approval). Unticked: the Admission Form menu entry and button are disabled for everyone except administrators – role privileges stay as they are.</span></span></label>
+            <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" name="staff_student_edit_flag" value="Y" defaultChecked={!!e.staff_student_edit} className="mt-1" />
+              <span><b>Staff can change student details</b><span className="block text-xs text-slate-500">Ticked: staff and class incharges may change only the sections ticked below (administrators can change everything). Unticked: staff cannot change any student details. Every change still sends the FYI notifications set in Approval Rules › Student Details Changed.</span></span></label>
+            <div className="ml-6 mt-1 flex flex-wrap gap-x-4 gap-y-1" data-student-areas>
+              {STUDENT_AREAS.map((a) => <label key={a} className="flex items-center gap-1 text-sm"><input type="checkbox" name="staff_student_area" value={a} defaultChecked={String(e.staff_student_edit ?? '').split(',').includes(a)} /> {AREA_LABEL[a]}</label>)}
+            </div>
           </div>
           {e.has_logo && (
             <div className="flex items-end gap-3"><img src={e.logo_url} alt="logo" className="h-14 rounded border bg-white p-1" />

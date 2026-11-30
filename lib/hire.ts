@@ -1,4 +1,5 @@
 import 'server-only';
+import { studentAdded } from './notifications';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { sql, type Tx } from './db';
@@ -265,5 +266,6 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
       msg = ` ${r.created} fee installment(s) have been created.`;
     }
     msg = `${display} has been ${kind === 'STUDENT' ? 'admitted as student' : 'hired as staff'} ${anum}.${msg}`;
+    if (kind === 'STUDENT') await studentAdded(tx, u, String(personId), date, display, String(anum));
   return { personId, msg };
 }

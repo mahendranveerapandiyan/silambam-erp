@@ -59,7 +59,7 @@ export async function matchRule(tx: Tx, enterpriseId: string, process: string, f
  */
 export async function needsApproval(enterpriseId: string, process: ProcessCode, facts: Facts = {}) {
   const m = await matchRule(sql, enterpriseId, process, facts);
-  if (m) return m.rule.outcome_code !== 'AUTO';
+  if (m) return m.rule.outcome_code === 'APPROVAL';
   return ALWAYS.includes(process);
 }
 
@@ -75,6 +75,7 @@ export async function stepLabel(tx: Tx, step: Row) {
     case 'AOR': { const [x] = await tx`select meaning from lookup_value where lookup_type in ('STAFF_AOR', 'STUDENT_AOR') and lookup_code = ${step.approver_ref} limit 1`; return `Area of responsibility: ${x?.meaning ?? step.approver_ref}${mode}`; }
     case 'MANAGER': return Number(step.approver_ref) === 1 ? "Requester's manager" : `Requester's manager – level ${step.approver_ref}`;
     case 'ROLE': { const [x] = await tx`select name from app_role where code = ${step.approver_ref}`; return `Role: ${x?.name ?? step.approver_ref}${mode}`; }
+    case 'CLASS_INCHARGE': return "Student's class incharge";
     default: return step.approver_type;
   }
 }
@@ -132,6 +133,10 @@ async function advance(tx: Tx, req: Row, actor: string) {
     }
     for (const a of approvers)
       await tx`insert into approval_task (request_id, step_no, step_label, approver_user_id, approval_mode) values (${req.id}, ${step.step_no}, ${label}, ${a}, ${step.approval_mode})`;
+    // the bell: approvers are told a request waits for them
+    for (const a of approvers)
+      await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
+        values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`;
     return 'PENDING' as const;
   }
   await complete(tx, req, actor);
@@ -145,6 +150,9 @@ async function complete(tx: Tx, req: Row, actor: string, note = 'Approved – tr
   await tx`update approval_task set status_code = 'NOT_REQUIRED', acted_at = now() where request_id = ${req.id} and status_code = 'PENDING'`;
   await tx`update approval_request set status_code = 'APPROVED', completed_at = now(), result_ref = ${r.resultRef ?? null}, result_message = ${r.message ?? null} where id = ${req.id}`;
   await history(tx, req.id, note, actor, r.message ?? null);
+  if (req.requested_by_user_id && actor !== 'SYSTEM')
+    await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
+      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Approved: ${req.title}`}, ${r.message ?? null}, ${`/approvals/requests/${req.id}`}, ${actor})`;
 }
 
 /**
@@ -154,7 +162,7 @@ async function complete(tx: Tx, req: Row, actor: string, note = 'Approved – tr
 export async function submitRequest(tx: Tx, u: SessionUser, p: { process: ProcessCode; title: string; summary?: string | null; refTable?: string | null; refId?: string | null; payload?: unknown; facts?: Facts }) {
   const m = await matchRule(tx, u.enterpriseId, p.process, p.facts ?? {});
   // no approval: a matching "No approval required" rule, or no rule for a process that does not always need one
-  if (m ? m.rule.outcome_code === 'AUTO' : !ALWAYS.includes(p.process)) return null;
+  if (m ? m.rule.outcome_code !== 'APPROVAL' : !ALWAYS.includes(p.process)) return null;
   const [req] = await tx`insert into approval_request ${tx({
     enterprise_id: u.enterpriseId, process_code: p.process, title: p.title, summary: p.summary ?? null, ref_table: p.refTable ?? null, ref_id: p.refId ?? null,
     payload: (p.payload ?? null) as any, rule_id: m ? m.rule.id : null, requested_by_user_id: u.id, requested_by: u.username, current_step: 0,
@@ -210,6 +218,9 @@ async function rejectRequest(tx: Tx, req: Row, actor: string, comments: string |
   await tx`update approval_request set status_code = 'REJECTED', completed_at = now() where id = ${req.id}`;
   await HANDLERS[req.process_code as ProcessCode]?.onReject?.(tx, req, actor);
   await history(tx, req.id, 'Rejected', actor, comments);
+  if (req.requested_by_user_id)
+    await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
+      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Rejected: ${req.title}`}, ${comments}, ${`/approvals/requests/${req.id}`}, ${actor})`;
   return 'REJECTED' as const;
 }
 
@@ -257,6 +268,8 @@ export async function reassignTask(u: SessionUser, taskId: string, toUserId: str
     await tx`update approval_task set status_code = 'REASSIGNED', acted_by = ${u.username}, acted_at = now(), comments = ${'Reassigned to ' + to.display_name + (comments ? ` – ${comments}` : '')} where id = ${taskId}`;
     await tx`insert into approval_task (request_id, step_no, step_label, approver_user_id, approval_mode) values (${req.id}, ${t.step_no}, ${t.step_label}, ${toUserId}, ${t.approval_mode})`;
     await history(tx, req.id, `Reassigned (step ${t.step_no}) from ${from?.display_name ?? '?'} to ${to.display_name}`, u.username, comments);
+    await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
+      values (${req.enterprise_id}, ${toUserId}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${`Reassigned to you by ${u.displayName}${comments ? ` – ${comments}` : ''}`}, '/approvals', ${u.displayName})`;
     return 'PENDING';
   });
 }
@@ -289,7 +302,7 @@ const SRC: Record<string, AttrSource | ((process: string) => AttrSource)> = {
   FEE_TYPE: { lookup: 'FEE_TYPE' }, EXCEPTION_REASON: { lookup: 'EXEMPTION_REASON' }, FEE_FREQUENCY: { lookup: 'FEE_FREQUENCY' },
   EMPLOYMENT_TYPE: { lookup: 'EMPLOYMENT_TYPE' }, EMPLOYMENT_CATEGORY: { lookup: 'EMPLOYMENT_CATEGORY' }, PAYROLL_STATUS: { lookup: 'PAYROLL_STATUS' },
   ACTION_REASON: { lookup: 'ACTION_REASON' }, GENDER: { lookup: 'GENDER' }, NATIONALITY: { lookup: 'NATIONALITY' }, RELIGION: { lookup: 'RELIGION' },
-  MOTHER_TONGUE: { lookup: 'MOTHER_TONGUE' },
+  MOTHER_TONGUE: { lookup: 'MOTHER_TONGUE' }, ACTOR_ROLE: { lookup: 'ROLE' }, CHANGE_AREA: { lookup: 'STUDENT_CHANGE_AREA' },
   AMOUNT: { numeric: true }, FEE_LINE_AMOUNT: { numeric: true }, EXCEPTION_PERCENT: { numeric: true }, FEE_AMOUNT: { numeric: true }, AGE: { numeric: true },
   ACADEMIC_YEAR: { years: true },
   LEGAL_EMPLOYER: { entity: 'legal-employers', table: 'legal_employer' }, BUSINESS_UNIT: { entity: 'business-units', table: 'business_unit' },

@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { requirePriv, can } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { decideTask, forceApprove, forceReject, withdrawRequest, reassignTask, skipTask, attributeSource } from '@/lib/approvals';
+import { FYI_PROCESSES } from '@/lib/fyiProcesses';
 
 const outcome: Record<string, string> = {
   APPROVED: 'Approved – the transaction has been completed.',
@@ -58,7 +59,9 @@ export async function saveRule(id: string | null, fd: FormData) {
     const active = o.active_flag === 'N' ? 'N' : 'Y';
     const priority = Number(o.priority ?? 10);
     if (!Number.isInteger(priority) || priority < 0) throw new Error('Priority must be a whole number (lower is checked first)');
-    const outcome = o.outcome_code === 'AUTO' ? 'AUTO' : 'APPROVAL';
+    // notification-only processes (Student Added / Changed) always use the FYI outcome
+    const fyiOnly = FYI_PROCESSES.includes(String(o.process_code));
+    const outcome = fyiOnly ? 'FYI' : o.outcome_code === 'AUTO' ? 'AUTO' : 'APPROVAL';
     let rid = id;
     await sql.begin(async (tx) => {
       const v = { process_code: o.process_code, name: o.name, description: o.description, active_flag: active, priority, outcome_code: outcome, last_updated_by: u.username, last_update_date: new Date() };
@@ -98,8 +101,10 @@ export async function saveStep(ruleId: string, stepId: string | null, fd: FormDa
       return { msg: 'The step has been removed.' };
     }
     const type = o.approver_type;
-    const ref = type === 'USER' ? o.ref_user : type === 'USER_GROUP' ? o.ref_group : type === 'AOR' ? o.ref_aor : type === 'MANAGER' ? o.ref_level : type === 'ROLE' ? o.ref_role : null;
+    const ref = type === 'USER' ? o.ref_user : type === 'USER_GROUP' ? o.ref_group : type === 'AOR' ? o.ref_aor : type === 'MANAGER' ? o.ref_level : type === 'ROLE' ? o.ref_role : type === 'CLASS_INCHARGE' ? '-' : null;
     if (!type || !ref) throw new Error('Choose the approver type and who approves');
+    const [rr] = await sql`select process_code from approval_rule where id = ${ruleId}`;
+    if (type === 'CLASS_INCHARGE' && !FYI_PROCESSES.includes(rr.process_code)) throw new Error("Class incharge of the student can only be told on Student Added / Changed (FYI) rules");
     if (type === 'MANAGER' && !(Number(ref) >= 1 && Number(ref) <= 10)) throw new Error('Manager level must be between 1 and 10');
     const mode = ['USER_GROUP', 'AOR', 'ROLE'].includes(type) && o.approval_mode === 'ALL' ? 'ALL' : 'ANY';
     const stepNo = Number(o.step_no);

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth';
 import { can } from '@/lib/auth';
-import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
+import { enterpriseControls, FEES_OFF_NOTE, type StudentArea } from '@/lib/controls';
 import { sql } from '@/lib/db';
 import { assignmentBase, assignmentFor, personDetail, deletionBlockers, managerOf, type PersonKind } from '@/lib/people';
 import { datedRefOptions, nameOn } from '@/lib/dt';
@@ -51,6 +51,10 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const canEdit = can(u, stu ? 'CD_STUDENT_DIRECTORY_PRV' : 'CD_STAFF_DIRECTORY_PRV', 'WRITE');
   const canAct = can(u, stu ? 'CD_STUDENT_ACTION_PRV' : 'CD_STAFF_ACTION_PRV', 'WRITE');
   const canDelete = can(u, stu ? 'CD_STUDENT_ADMISSION_PRV' : 'CD_STAFF_HIRE_PRV', 'WRITE');
+  // Enterprise › Controls: the student sections staff may change (administrators: all)
+  const may = (area: StudentArea) => !stu || ctl.studentEdit.includes(area);
+  const canPers = canEdit && may('PERSONAL'), canCont = canEdit && may('CONTACTS'), canIds = canEdit && may('IDENTIFICATION'), canPhoto = canEdit && may('PHOTO');
+  const canAsg = canAct && may('ASSIGNMENT'), canAorE = canAct && may('AOR');
 
   return (
     <div className="max-w-7xl">
@@ -58,7 +62,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         title={p.full_name}
         subtitle={<>{stu ? 'Student' : 'Staff'} No. <b>{ab.assignment_number}</b> · Person No. {p.person_number} · {a ? <Badge color={STATUS_COLOR[a.system_status_code]}>{a.status_name}</Badge> : <Badge color="gray">No assignment on {fmtDate(asOf)}</Badge>}</>}
         actions={<>
-          {canAct && (a?.system_status_code === 'INACTIVE'
+          {canAsg && (a?.system_status_code === 'INACTIVE'
             ? <Link href={`${base}/${personId}/action`} className="btn btn-primary">{stu ? 'Re-admit ▸' : 'Rehire ▸'}</Link>
             : <Link href={`${base}/${personId}/action`} className="btn btn-primary">Actions ▸</Link>)}
           {stu && can(u, 'CD_FEE_COLLECT_PRV', 'READ') && (ctl.feesOff ? <span className="btn cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Fees</span> : <Link href={`/fees/students/${personId}`} className="btn">Fees</Link>)}
@@ -117,12 +121,12 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
             {p.has_photo ? <img src={`/api/photo/${personId}`} alt="" className="h-28 w-24 rounded object-cover" /> : <div className="flex h-28 w-24 items-center justify-center rounded bg-black/10 text-3xl font-bold">{p.first_name?.[0]}</div>}
             <img src={`/api/qr/${personId}`} alt="QR" className="h-28 w-28" />
           </div>
-          {canEdit && (
+          {canPhoto && (
             <form action={uploadPhoto.bind(null, kind, personId)} className="flex gap-2">
               <Back to={back} /><PhotoInput required /><button className="btn btn-sm">Upload</button>
             </form>
           )}
-          {canEdit && (
+          {canPhoto && (
             <form action={regenerateQr.bind(null, kind, personId)}><Back to={back} />
               <ConfirmButton className="btn btn-sm" message="Issue a new QR code? Printed ID cards will stop working.">Re-issue QR code</ConfirmButton></form>
           )}
@@ -173,7 +177,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         <div className="space-y-4">
           {feeBox}
           {canDelete && <DeleteCard />}
-          {canAct && (
+          {canAsg && (
             <form action={changeStartDate.bind(null, kind, personId)} className="card space-y-2">
               <Back to={back} />
               <h2 className="h2">Change {stu ? 'Admission' : 'Hire'} Date</h2>
@@ -234,7 +238,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         <div className="card overflow-x-auto">
           <h2 className="h2">Areas of Responsibility</h2>
           <table className="tbl">
-            <thead><tr><th>Responsibility</th>{stu && <th>Academic Year</th>}<th>From</th><th>To</th><th>Remarks</th><th>Status</th>{canAct && <th></th>}</tr></thead>
+            <thead><tr><th>Responsibility</th>{stu && <th>Academic Year</th>}<th>From</th><th>To</th><th>Remarks</th><th>Status</th>{canAorE && <th></th>}</tr></thead>
             <tbody>{rows.map((r) => {
               const active = asOf >= r.start_date && asOf <= r.end_date;
               return (
@@ -242,7 +246,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
                   <td>{L(typeCode, r.aor_type_code)}</td>{stu && <td>{r.ay_name}</td>}
                   <td className="whitespace-nowrap">{fmtDate(r.start_date)}</td><td className="whitespace-nowrap">{r.end_date === '4712-12-31' ? '—' : fmtDate(r.end_date)}</td>
                   <td>{r.remarks}</td><td>{active ? <Badge color="green">Active</Badge> : r.start_date > asOf ? <Badge color="blue">Future</Badge> : <Badge>Ended</Badge>}</td>
-                  {canAct && <td className="whitespace-nowrap">
+                  {canAorE && <td className="whitespace-nowrap">
                     <details><summary className="btn btn-sm">Edit</summary>
                       <form action={saveAor.bind(null, kind, personId, String(r.id))} className="mt-2 grid w-[44rem] max-w-[90vw] gap-2 rounded-md border bg-white p-3 sm:grid-cols-2">
                         <Back to={`${base}/${personId}?tab=aor`} />{formFields(r)}
@@ -257,7 +261,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           </table>
           {!rows.length && <Empty>No responsibilities recorded.</Empty>}
         </div>
-        {canAct && (
+        {canAorE && (
           <form action={saveAor.bind(null, kind, personId, null)} className="card">
             <Back to={`${base}/${personId}?tab=aor`} />
             <h2 className="h2">Add Responsibility</h2>
@@ -289,7 +293,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       <div className="card overflow-x-auto">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="h2 mb-0">Assignment History (date-effective)</h2>
-          {canAct && rows.length > 1 && (
+          {canAsg && rows.length > 1 && (
             <form action={undoAssignment.bind(null, kind, personId)}><Back to={back} /><ConfirmButton className="btn btn-sm" message="Remove the latest assignment change?">Undo latest change</ConfirmButton></form>
           )}
         </div>
@@ -319,7 +323,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
     return (
       <div className="space-y-4">
         {(
-          <EditableForm action={updatePerson.bind(null, kind, personId)} canEdit={canEdit}>
+          <EditableForm action={updatePerson.bind(null, kind, personId)} canEdit={canPers}>
             <Back to={back} />
             <div className="mb-3 flex flex-wrap items-end gap-3 rounded-md bg-black/[0.03] p-3">
               <Field label="Change Mode"><select name="mode" className="input"><option value="UPDATE">Update – new version from date</option><option value="CORRECT">Correct – fix current version</option></select></Field>
@@ -359,8 +363,8 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
     return (
       <div className="card">
         {!ids.length && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">No identification recorded – it is mandatory. Add a document below.</div>}
-        <EditScope canEdit={canEdit}>
-          <div className="space-y-3">{ids.map(row)}{canEdit && row(null)}</div>
+        <EditScope canEdit={canIds}>
+          <div className="space-y-3">{ids.map(row)}{canIds && row(null)}</div>
         </EditScope>
         <p className="muted mt-3">Each document number can belong to only one person (students and staff). Spaces and hyphens are ignored when comparing.</p>
       </div>
@@ -378,10 +382,10 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         <input name="email" defaultValue={c?.email ?? ''} placeholder="Email" className="input" />
         <input name="occupation" defaultValue={c?.occupation ?? ''} placeholder="Occupation" className="input" />
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" name="primary_flag" value="Y" defaultChecked={c?.primary_flag === 'Y'} /> Primary</label>
-        {canEdit && <div className="flex gap-1"><button className="btn btn-sm">{c ? 'Save' : 'Add'}</button>{c && <button name="_delete" value="1" className="btn btn-sm">✕</button>}</div>}
+        {canCont && <div className="flex gap-1"><button className="btn btn-sm">{c ? 'Save' : 'Add'}</button>{c && <button name="_delete" value="1" className="btn btn-sm">✕</button>}</div>}
       </form>
     );
-    return <div className="card"><EditScope canEdit={canEdit}><div className="space-y-2">{contacts.map(row)}{canEdit && row(null)}</div></EditScope></div>;
+    return <div className="card"><EditScope canEdit={canCont}><div className="space-y-2">{contacts.map(row)}{canCont && row(null)}</div></EditScope></div>;
   }
 
   async function Attendance() {

@@ -74,7 +74,7 @@ const LOOKUPS = {
   USER_NAME_METHOD: ['User Name Method', 'SYSTEM', 'SYSTEM', null, [['STAFF_NUMBER', 'Staff Number', 'STAFF'], ['FIRST_LAST', 'First and Last Name', 'STAFF'], ['EMAIL', 'Email ID', 'STAFF'], ['STUDENT_NUMBER', 'Student Number', 'STUDENT'], ['MANUAL', 'Entered Manually', 'PARENT']]],
   STUDENT_AOR: ['Student Area of Responsibility', 'ACADEMIC', 'EXTENSIBLE', null, [['CLASS_INCHARGE', 'Class Incharge']]],
   STAFF_AOR: ['Staff Area of Responsibility', 'WORKFORCE', 'EXTENSIBLE', null, [['STAFF_REP', 'Staff Representative']]],
-  APPROVAL_OUTCOME: ['Approval Outcome', 'SYSTEM', 'SYSTEM', null, [['APPROVAL', 'Needs approval (steps below)'], ['AUTO', 'No approval required – approved automatically']]],
+  APPROVAL_OUTCOME: ['Approval Outcome', 'SYSTEM', 'SYSTEM', null, [['APPROVAL', 'Needs approval (steps below)'], ['AUTO', 'No approval required – approved automatically'], ['FYI', 'Notify only (FYI) – the people in the steps below get a notification']]],
   // values (with tags) come from migration 023
   APPROVAL_ATTRIBUTE: ['Approval Condition Attribute', 'SYSTEM', 'SYSTEM', null, []],
   APPROVAL_OPERATOR: ['Approval Condition Operator', 'SYSTEM', 'SYSTEM', null, [['IN', 'is one of'], ['NOT_IN', 'is not one of'], ['GE', 'is at least'], ['LE', 'is at most']]],
@@ -287,6 +287,8 @@ try {
         values (${it.id}, ${bu}, ${ayStart}, 'RECEIPT', 20, ${price}, 'Opening stock', ${BY})`;
     }
   });
+  // default FYI notification rules (Approval Rules › Student Added / Student Details Changed)
+  await sql`select seed_fyi_rules(id) from enterprise`;
   console.log(DEMO ? 'Seeded base configuration + demo data.' : 'Seeded base configuration.');
   console.log('Login: admin / admin123' + (DEMO ? '   |   incharge1 / pass123   |   parent1 / pass123' : ''));
 } catch (e) {

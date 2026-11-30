@@ -11,6 +11,8 @@ const NO_MATCH: Record<string, string> = {
   STUDENT_ADMISSION: 'an Administrator approves',
   FEE_EXCEPTION: 'an Administrator approves',
   STAFF_HIRE: 'no approval is needed',
+  STUDENT_ADDED: 'nobody is notified',
+  STUDENT_UPDATED: 'nobody is notified',
 };
 
 export default async function ApprovalRules({ searchParams }: { searchParams: SP }) {
@@ -48,7 +50,7 @@ export default async function ApprovalRules({ searchParams }: { searchParams: SP
                       <td className="text-sm">{(condText[r.id] ?? []).map((x) => <div key={x}>{x}</div>)}{!condText[r.id] && <span className="text-slate-500">Always (no conditions)</span>}</td>
                       <td className="text-sm">{r.outcome_code === 'AUTO'
                         ? <Badge color="green">No approval required</Badge>
-                        : <>{(stepText[r.id] ?? []).map((x) => <div key={x}>{x}</div>)}{!stepText[r.id] && <span className="text-amber-700">No steps yet</span>}</>}</td>
+                        : <>{r.outcome_code === 'FYI' && <Badge color="blue">Notify (FYI)</Badge>}{(stepText[r.id] ?? []).map((x) => <div key={x}>{r.outcome_code === 'FYI' ? x.replace(/ \((all must approve|any one)\)$/, '') : x}</div>)}{!stepText[r.id] && <span className="text-amber-700">No steps yet</span>}</>}</td>
                       <td>{r.active_flag === 'Y' ? <Badge color="green">Active</Badge> : <Badge>Inactive</Badge>}</td><td>{r.pending}</td>
                       <td><Link className="btn btn-sm" href={`/config/approval-rules/${r.id}`}>Open</Link></td>
                     </tr>
@@ -67,7 +69,7 @@ export default async function ApprovalRules({ searchParams }: { searchParams: SP
           <Field label="Process *"><Select name="process_code" options={processes} required /></Field>
           <Field label="Rule Name *"><input name="name" required className="input" /></Field>
           <Field label="Priority *" help="Lower is checked first"><input name="priority" type="number" min={0} defaultValue={10} required className="input" /></Field>
-          <Field label="Outcome *"><Select name="outcome_code" options={outcomes} value="APPROVAL" empty={false} /></Field>
+          <Field label="Outcome *" help="Student Added / Changed rules are always Notify (FYI)"><Select name="outcome_code" options={outcomes.filter((o) => o.value !== 'FYI')} value="APPROVAL" empty={false} /></Field>
           <Field label="Active"><select name="active_flag" defaultValue="N" className="input"><option value="Y">Yes</option><option value="N">No – add conditions / steps first</option></select></Field>
           <button className="btn btn-primary sm:col-span-5 sm:w-fit">Create</button>
         </form>

@@ -7,6 +7,7 @@ import { enterpriseControls, applyControls } from '@/lib/controls';
 import { enterpriseInfo } from '@/lib/theme';
 import { NavLinks } from '@/components/NavLinks';
 import { Icon } from '@/components/icons';
+import { Bell } from '@/components/Bell';
 import { logout } from '../actions';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -46,6 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="truncate text-lg font-semibold">{ent?.short_name || ent?.name}</span>
           </Link>
           <div className="ml-auto flex items-center gap-1">
+            <Bell u={u} />
             <Link href="/account" className="hidden rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 sm:block">My Account</Link>
             <form action={logout}><button className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100" title="Logout"><Icon name="logout" className="h-4 w-4" /><span className="hidden sm:inline">Logout</span></button></form>
           </div>
