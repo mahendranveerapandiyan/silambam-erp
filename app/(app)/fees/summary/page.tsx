@@ -1,3 +1,5 @@
+import { resolvePeriod, monthLabel } from '@/lib/period';
+import { PeriodFilter } from '@/components/PeriodFilter';
 import { monthEndISO } from '@/lib/util';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
@@ -17,7 +19,8 @@ export default async function FeeSummary({ searchParams }: { searchParams: SP })
   const asOf = await getAsOf();
   const today = todayISO();
   const years = await sql`select * from academic_year where enterprise_id = ${u.enterpriseId} order by start_date desc`;
-  const ay = s(sp.ay) ?? String((await academicYearOn(u.enterpriseId, asOf))?.id ?? years[0]?.id ?? '');
+  const per = await resolvePeriod(u.enterpriseId, sp, { allMonths: true, defaultAll: true });
+  const ay = per.ay?.value ?? '';
   const bu = s(sp.bu), ft = s(sp.ft);
   const L = await lk();
   const bus = await refOptions('business-units', u.enterpriseId, asOf);
@@ -31,6 +34,7 @@ export default async function FeeSummary({ searchParams }: { searchParams: SP })
     where d.enterprise_id = ${u.enterpriseId} and d.cancelled_flag = 'N'
       and (d.academic_year_id = ${ay} or (d.academic_year_id is null and d.due_date between ${year?.start_date ?? '1900-01-01'} and ${year?.end_date ?? '1900-01-01'}))
       ${bu ? sql`and d.business_unit_id = ${bu}` : sql``} ${ft ? sql`and d.fee_type_code = ${ft}` : sql``}
+      ${per.month ? sql`and d.due_date between ${per.from} and ${per.to}` : sql``}
       ${u.roles.includes('ADMIN') || u.roles.includes('ACCOUNTANT') ? sql`` : studentScopeSql(u, asOf)}`;
   const agg = sql`coalesce(sum(d.amount),0) due, coalesce(sum(d.paid_amount),0) paid, coalesce(sum(d.exempted_amount),0) exempted, coalesce(sum(d.balance_amount),0) balance,
     coalesce(sum(d.balance_amount) filter (where d.due_date <= ${monthEndISO(today)}),0) overdue`;
@@ -47,9 +51,9 @@ export default async function FeeSummary({ searchParams }: { searchParams: SP })
   const H = () => <><th className="text-right">Total Due</th><th className="text-right">Paid</th><th className="text-right">Exception</th><th className="text-right">Pending</th><th className="text-right">Overdue</th></>;
   return (
     <div className="max-w-7xl">
-      <PageHeader title="Fee Summary" subtitle={`${year?.name ?? ''} · ${tot.students} student(s)`} actions={<PrintButton />} />
+      <PageHeader title="Fee Summary" subtitle={`${year?.name ?? ''}${per.month ? ` · ${monthLabel(per.month)}` : ''} · ${tot.students} student(s)`} actions={<PrintButton />} />
       <form className="card mb-4 flex flex-wrap gap-2 no-print">
-        <Select name="ay" options={years.map((y) => ({ value: String(y.id), label: y.name }))} value={ay} empty={false} className="input max-w-xs" />
+        <PeriodFilter p={per} allMonths />
         <Select name="bu" options={bus} value={bu} empty="All business units" className="input max-w-xs" />
         <select name="ft" defaultValue={ft ?? ''} className="input max-w-xs"><option value="">All fee types</option>{byType.map((t) => <option key={t.fee_type_code} value={t.fee_type_code} data-code={t.fee_type_code}>{L('FEE_TYPE', t.fee_type_code)}</option>)}</select>
         <AutoSubmit />

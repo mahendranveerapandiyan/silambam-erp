@@ -10,7 +10,7 @@ import { assignmentBase, assignmentFor, personDetail, deletionBlockers, managerO
 import { datedRefOptions, nameOn } from '@/lib/dt';
 import { lk, lookupOptions } from '@/lib/lookups';
 import { fmtDate, fmtDateTime, money, ageOn, todayISO } from '@/lib/util';
-import { totals } from '@/lib/fees';
+import { totals, collectorName } from '@/lib/fees';
 import { PageHeader, Flash, Field, Badge, Back, Tabs, Empty, Select, STATUS_COLOR, here } from '../ui';
 import { ConfirmButton } from '../client';
 import { PhotoInput } from '../PhotoInput';
@@ -417,6 +417,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   async function Fees() {
     const rows = await sql`select d.*, y.name ay_name from fee_demand_v d left join academic_year y on y.id = d.academic_year_id where person_id = ${personId} and cancelled_flag = 'N' order by due_date`;
     const t = totals(rows);
+    const receipts = await sql`select fp.*, ${collectorName} collector_name from fee_payment fp where fp.person_id = ${personId} order by fp.payment_date desc, fp.id desc`;
     return (
       <div className="card overflow-x-auto">
         <div className="mb-3 flex flex-wrap items-center gap-4 text-sm">
@@ -426,6 +427,13 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
         <table className="tbl"><thead><tr><th>Due</th><th>Fee</th><th>Period</th><th>Amount</th><th>Paid</th><th>Exception</th><th>Balance</th><th>Status</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.due_date)}</td><td>{r.description}</td><td>{r.period_label}</td><td>{money(r.amount)}</td><td>{money(r.paid_amount)}</td><td>{money(r.exempted_amount)}</td><td>{money(r.balance_amount)}</td><td><Badge color={STATUS_COLOR[r.payment_status]}>{L('FEE_PAYMENT_STATUS', r.payment_status)}</Badge></td></tr>)}</tbody></table>
         {!rows.length && <Empty />}
+        <h3 className="mb-1 mt-5 text-sm font-semibold">Receipts</h3>
+        <table className="tbl"><thead><tr><th>Receipt No.</th><th>Date</th><th>Mode</th><th className="text-right">Amount</th><th>Collected by</th><th></th></tr></thead>
+          <tbody>{receipts.map((r) => <tr key={r.id} className={r.status_code === 'CANCELLED' ? 'opacity-60' : ''}>
+            <td className="font-medium">{r.receipt_number}{r.status_code === 'CANCELLED' && <> <Badge color="red">Cancelled</Badge></>}</td><td>{fmtDate(r.payment_date)}</td>
+            <td>{L('PAYMENT_MODE', r.payment_mode_code)}</td><td className="text-right">{money(r.amount)}</td><td className="text-xs">{r.collector_name}</td>
+            <td><Link className="btn btn-sm" href={`/fees/receipt/${r.id}`}>View / Print</Link></td></tr>)}</tbody></table>
+        {!receipts.length && <Empty>No receipts yet.</Empty>}
       </div>
     );
   }

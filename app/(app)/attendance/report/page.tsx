@@ -1,3 +1,5 @@
+import { resolvePeriod } from '@/lib/period';
+import { PeriodFilter } from '@/components/PeriodFilter';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -13,7 +15,8 @@ import { attendanceWeights, trainingDays, dayCode } from '@/lib/attendance';
 export default async function Report({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_ATTENDANCE_REPORT_PRV');
   const sp = await searchParams;
-  const month = s(sp.month) ?? todayISO().slice(0, 7);
+  const per = await resolvePeriod(u.enterpriseId, sp);
+  const month = per.month!;
   const start = `${month}-01`;
   const end = addDays(addMonths(start, 1), -1);
   const classes = await myClasses(u, end);
@@ -41,7 +44,7 @@ export default async function Report({ searchParams }: { searchParams: SP }) {
     <div>
       <PageHeader title="Attendance Report" subtitle="Monthly class register" actions={<PrintButton />} />
       <form className="card mb-4 flex flex-wrap gap-2 no-print">
-        <input type="month" name="month" defaultValue={month} className="input w-44" />
+        <PeriodFilter p={per} />
         <Select name="cls" options={classes.map((c) => ({ value: `${c.class_id}:${c.section_id}`, label: c.label }))} value={cls} empty="Select class / section" className="input max-w-md" />
         <AutoSubmit />
       </form>

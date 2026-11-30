@@ -358,6 +358,16 @@
   "seq": 450
  },
  {
+  "code": "CD_RECEIPT_SIGNATURE_PRV",
+  "name": "Receipt Signatures",
+  "module": "Fees",
+  "defaults": {
+   "ACCOUNTANT": "W",
+   "INCHARGE": "R"
+  },
+  "seq": 455
+ },
+ {
   "code": "CD_EXAM_SETUP_PRV",
   "name": "Exams – create, subjects, publish results",
   "module": "Exams",

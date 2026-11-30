@@ -60,8 +60,8 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
           <table className="tbl"><thead><tr><th>Due</th><th>Fee</th><th>Period</th><th className="text-right">Amount</th><th className="text-right">Balance</th><th>Status</th></tr></thead>
             <tbody>{demands.map((d) => <tr key={d.id} className={Number(d.balance_amount) > 0 && d.due_date < today ? "bg-red-50" : ""}><td className="whitespace-nowrap">{fmtDate(d.due_date)}</td><td>{d.description}</td><td>{d.period_label}</td><td className="text-right">{money(d.amount)}</td><td className="text-right">{money(d.balance_amount)}</td><td><Badge color={STATUS_COLOR[d.payment_status]}>{L('FEE_PAYMENT_STATUS', d.payment_status)}</Badge></td></tr>)}</tbody></table>
           {!demands.length && <Empty />}
-          {payments.length > 0 && <><h3 className="mb-1 mt-4 text-sm font-semibold">Payments</h3>
-            <table className="tbl"><tbody>{payments.map((p) => <tr key={p.id}><td>{fmtDate(p.payment_date)}</td><td>{p.receipt_number}</td><td>{L('PAYMENT_MODE', p.payment_mode_code)}</td><td className="text-right">{money(p.amount)}</td></tr>)}</tbody></table></>}
+          {payments.length > 0 && <><h3 className="mb-1 mt-4 text-sm font-semibold">Payments <span className="font-normal text-slate-500">– tap a receipt number to view or print it</span></h3>
+            <table className="tbl"><tbody>{payments.map((p) => <tr key={p.id}><td>{fmtDate(p.payment_date)}</td><td><Link className="link" href={`/portal/receipt/${p.id}`}>{p.receipt_number}</Link></td><td>{L('PAYMENT_MODE', p.payment_mode_code)}</td><td className="text-right">{money(p.amount)}</td></tr>)}</tbody></table></>}
         </div>
         <div className="card text-center">
           <h2 className="h2">Pay by UPI</h2>

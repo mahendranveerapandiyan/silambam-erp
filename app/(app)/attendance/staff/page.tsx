@@ -1,3 +1,5 @@
+import { resolvePeriod } from '@/lib/period';
+import { PeriodFilter } from '@/components/PeriodFilter';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fullName, personAsOf, nm } from '@/lib/people';
@@ -14,10 +16,11 @@ const hhmm = (t: any) => (t ? new Date(t).toLocaleTimeString('en-GB', { timeZone
 export default async function StaffAttendance({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_STAFF_ATTENDANCE_PRV');
   const sp = await searchParams;
-  const date = s(sp.date) ?? todayISO();
+  const range = await markableRange(u, 'STAFF');
+  const per = await resolvePeriod(u.enterpriseId, sp, { maxDate: range.max });
+  const date = per.date;
   const bu = s(sp.bu);
   const [statuses, bus] = [await lookupOptions('ATTENDANCE_STATUS', date), await refOptions('business-units', u.enterpriseId, date)];
-  const range = await markableRange(u, 'STAFF');
   const times = (await attendanceSettings(u.enterpriseId)).capture_staff_times;
   const outOfRange = date > range.max ? 'Attendance cannot be marked for a future date.' : range.min && date < range.min ? `Staff attendance can be marked only for the last ${range.days} day(s), from ${fmtDate(range.min)}. Older dates are shown read-only.` : null;
   const rows = await sql`
@@ -35,13 +38,13 @@ export default async function StaffAttendance({ searchParams }: { searchParams: 
       <PageHeader title="Staff Attendance" subtitle={`${fmtDate(date)} · ${rows.filter((r) => r.status_code).length}/${rows.length} recorded. Staff can also check in/out by scanning their QR on the QR Scan page.`} />
       <Flash sp={sp} />
       <form className="card mb-4 flex flex-wrap gap-2">
-        <input type="date" name="date" defaultValue={date} min={range.min ?? undefined} max={range.max} className="input w-44" />
+        <PeriodFilter p={per} day max={range.max} />
         <Select name="bu" options={bus} value={bu} empty="All business units" className="input max-w-xs" />
         <AutoSubmit />
       </form>
       {outOfRange && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{outOfRange}</div>}
       <form action={saveStaffAttendance} className="card overflow-x-auto">
-        <Back to={here('/attendance/staff', { date, bu: bu ?? '' })} />
+        <Back to={here('/attendance/staff', { ay: per.ay?.value ?? '', month: per.month ?? '', date, bu: bu ?? '' })} />
         <input type="hidden" name="date" value={date} /><input type="hidden" name="bu" value={bu ?? ''} />
         <table className="tbl">
           <thead><tr><th>Staff</th><th>Branch</th><th>Status</th>{times && <><th>In</th><th>Out</th></>}<th>Reason (manual override)</th><th>Source</th></tr></thead>

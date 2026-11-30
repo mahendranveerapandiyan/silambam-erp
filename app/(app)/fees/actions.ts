@@ -1,6 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
-import { imageToPng } from '@/lib/images';
+import { imageToPng, signatureToPng } from '@/lib/images';
 import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getAsOf } from '@/lib/asof';
@@ -459,5 +459,34 @@ export async function togglePaymentQr(id: string, fd: FormData) {
     if (!can(u, 'CD_ALL_STUDENTS_DATA_PRV') && String(q.person_id) !== String(u.personId)) throw new Error('You can only manage your own QR codes');
     if (formObj(fd)._delete) await sql`delete from payment_qr where id = ${id}`;
     else await sql`update payment_qr set active_flag = case active_flag when 'Y' then 'N' else 'Y' end where id = ${id}`;
+  });
+}
+
+// ------------------------------------------------------------ receipt signatures
+export async function saveSignature(fd: FormData) {
+  const u = await requirePriv('CD_RECEIPT_SIGNATURE_PRV', 'WRITE');
+  await act('/fees/signatures', async () => {
+    const o = formObj(fd);
+    const cls = o.level === 'CLASS' ? o.class_id : null, br = o.level === 'CLASS' ? null : o.branch_id;
+    if (!cls && !br) throw new Error(o.level === 'CLASS' ? 'Choose the class' : 'Choose the branch');
+    if (!o.signer_name) throw new Error('Enter the name of the person signing');
+    const img = await signatureToPng(fd.get('image'), o.drawn);
+    if (!img) throw new Error('Draw the signature in the box or upload a picture of it');
+    const [ok] = cls ? await sql`select 1 from class where id = ${cls} and enterprise_id = ${u.enterpriseId}` : await sql`select 1 from branch where id = ${br} and enterprise_id = ${u.enterpriseId}`;
+    if (!ok) throw new Error('Not found');
+    const [ex] = await sql`select id from receipt_signature where ${cls ? sql`class_id = ${cls}` : sql`branch_id = ${br}`}`;
+    if (ex) await sql`update receipt_signature set signer_name = ${o.signer_name}, signer_title = ${o.signer_title}, mime = ${img.mime}, data = ${img.data}, last_updated_by = ${u.username}, last_update_date = now() where id = ${ex.id}`;
+    else await sql`insert into receipt_signature (enterprise_id, branch_id, class_id, signer_name, signer_title, mime, data, created_by, last_updated_by)
+      values (${u.enterpriseId}, ${br}, ${cls}, ${o.signer_name}, ${o.signer_title}, ${img.mime}, ${img.data}, ${u.username}, ${u.username})`;
+    return { msg: `The signature of ${o.signer_name} has been ${ex ? 'replaced' : 'saved'}. It now prints on the fee receipts of that ${cls ? 'class' : 'branch'}.` };
+  });
+}
+
+export async function deleteSignature(id: string) {
+  const u = await requirePriv('CD_RECEIPT_SIGNATURE_PRV', 'WRITE');
+  await act('/fees/signatures', async () => {
+    const [r] = await sql`delete from receipt_signature where id = ${id} and enterprise_id = ${u.enterpriseId} returning signer_name`;
+    if (!r) throw new Error('Not found');
+    return { msg: `The signature of ${r.signer_name} has been deleted.` };
   });
 }

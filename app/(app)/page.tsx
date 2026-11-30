@@ -1,3 +1,5 @@
+import { Icon } from '@/components/icons';
+import { monthLabel } from '@/lib/period';
 import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import { enterpriseControls, FEES_OFF_NOTE } from '@/lib/controls';
@@ -27,7 +29,12 @@ export default async function Dashboard() {
   const [att] = await sql`select count(*)::int marked, count(*) filter (where sa.status_code in ('P','L'))::int present from student_attendance sa
     join assignment_f af on af.id = sa.assignment_id and ${today}::date between af.effective_start_date and af.effective_end_date
     where sa.attendance_date = ${today} ${scope}`;
-  const [fees] = await sql`select coalesce(sum(d.balance_amount),0) pending, coalesce(sum(d.balance_amount) filter (where d.due_date <= ${monthEndISO(today)}),0) overdue
+  const mStart = `${today.slice(0, 7)}-01`, mEnd = monthEndISO(today);
+  const [fees] = await sql`select coalesce(sum(d.balance_amount) filter (where d.due_date <= ${mEnd}),0) pending,
+      coalesce(sum(d.balance_amount) filter (where d.due_date between ${mStart} and ${mEnd}),0) this_month,
+      coalesce(sum(d.balance_amount) filter (where d.due_date < ${mStart}),0) earlier,
+      count(distinct d.person_id) filter (where d.balance_amount > 0 and d.due_date between ${mStart} and ${mEnd})::int month_students,
+      count(distinct d.person_id) filter (where d.balance_amount > 0 and d.due_date < ${mStart})::int earlier_students
     from fee_demand_v d join assignment a on a.person_id = d.person_id and a.assignment_type = 'STUDENT'
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     where d.enterprise_id = ${E} and d.cancelled_flag = 'N' ${scope}`;
@@ -79,7 +86,18 @@ export default async function Dashboard() {
       <div className="mb-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <Stat dark icon="students" label={can(u, 'CD_ALL_STUDENTS_DATA_PRV') ? 'Active Students' : 'My Students'} value={stu.n} href="/students" />
         <Stat icon="attendance" label="Attendance Today" value={att.marked ? `${Math.round((att.present / att.marked) * 100)}%` : '—'} sub={`${att.present} present of ${att.marked} marked`} href="/attendance/students" />
-        <Stat icon="wallet" label="Pending Fees" value={money(fees.pending)} sub={<span className="text-red-700">{money(fees.overdue)} overdue</span>} href="/fees" />
+        {/* outstanding up to this month (future installments are not counted); each part opens its students */}
+        <div className="card h-full" data-pending-fees>
+          <div className="flex items-start justify-between gap-2">
+            <Link href={`/fees?month=${today.slice(0, 7)}&show=pending`} className="text-sm font-medium text-slate-500 hover:underline">Pending Fees</Link>
+            <span className="rounded-full bg-sky-50 p-1.5 text-[var(--accent-color)]"><Icon name="wallet" className="h-4 w-4" /></span>
+          </div>
+          <Link href={`/fees?month=${today.slice(0, 7)}&show=pending`} className={`mt-3 block text-3xl font-semibold tracking-tight ${Number(fees.pending) > 0 ? 'text-red-700' : ''}`}>{money(fees.pending)}</Link>
+          <div className="mt-2 space-y-0.5 text-sm">
+            <Link href={`/fees?month=${today.slice(0, 7)}&show=month`} className="flex justify-between gap-2 rounded px-1 hover:bg-slate-50"><span className="text-slate-500">{monthLabel(today.slice(0, 7))}</span><b className={Number(fees.this_month) > 0 ? 'text-red-700' : 'text-slate-900'}>{money(fees.this_month)}</b></Link>
+            <Link href={`/fees?month=${today.slice(0, 7)}&show=earlier`} className="flex justify-between gap-2 rounded px-1 hover:bg-slate-50"><span className="text-slate-500">Previous months</span><b className="text-slate-900">{money(fees.earlier)}</b></Link>
+          </div>
+        </div>
         <Stat icon="rupee" label={can(u, 'CD_ALL_STUDENTS_DATA_PRV') ? 'Collected This Month' : 'Collected by Me This Month'} value={money(coll.a)} href="/fees/summary" />
         {<>
           {can(u, 'CD_STAFF_ATTENDANCE_PRV') && <Stat icon="staff" label="Active Staff" value={staff.n} sub={`${staff.present} checked in today`} href="/attendance/staff" />}

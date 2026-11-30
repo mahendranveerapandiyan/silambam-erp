@@ -46,3 +46,16 @@ export async function imageToPng(f: FormDataEntryValue | null, maxSide = 800) {
     throw new Error('This image could not be read – please use a JPG or PNG file.');
   }
 }
+
+/** A signature drawn on screen (PNG data URL) or uploaded: a transparent PNG, at most 600 px wide. */
+export async function signatureToPng(file: FormDataEntryValue | null, drawn: string | null) {
+  let buf = await read(file);
+  if (!buf && drawn?.startsWith('data:image/png;base64,')) buf = Buffer.from(drawn.slice(22), 'base64');
+  if (!buf) return null;
+  try {
+    const data = await sharp(buf, { failOn: 'none' }).rotate().trim({ threshold: 10 }).resize(600, 200, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer();
+    return { mime: 'image/png', data };
+  } catch {
+    throw new Error('The signature image could not be read – please use a PNG or JPG.');
+  }
+}

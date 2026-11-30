@@ -64,6 +64,7 @@ export const MENU: MenuGroup[] = [
       { label: 'Generate Fees', href: '/fees/generate', priv: 'CD_FEE_GENERATE_PRV' },
       { label: 'Fee Summary', href: '/fees/summary', priv: 'CD_FEE_SUMMARY_PRV' },
       { label: 'Payment QR Codes', href: '/fees/payment-qr', priv: 'CD_PAYMENT_QR_PRV' },
+      { label: 'Receipt Signatures', href: '/fees/signatures', priv: 'CD_RECEIPT_SIGNATURE_PRV' },
     ],
   },
   {
