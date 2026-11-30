@@ -54,7 +54,7 @@ export default async function Generate({ searchParams }: { searchParams: SP }) {
           </div>
         )}
         <ul className="muted list-disc space-y-0.5 pl-5">
-          <li><b>Roll Back</b> removes only installments created from fee structures (by Generate or on admission). Exam, event and equipment fees and manual charges are never touched.</li>
+          <li><b>Roll Back</b> removes only installments created from fee structures (by Generate or on admission), together with the fee amount kept on the student (from admission or Change Fee Frequency), so generating again uses the fee structures. Exam, event and equipment fees and manual charges are never touched.</li>
           <li>A student whose generated installments in the scope have any receipt (even a cancelled one) or fee exception is skipped entirely and listed in the message.</li>
         </ul>
       </form>

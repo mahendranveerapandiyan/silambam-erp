@@ -6,7 +6,7 @@ import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/a
 import { getAsOf } from '@/lib/asof';
 import { act, backOf, formObj, fileToBytes, todayISO } from '@/lib/util';
 import { assertStudentAccess } from '@/lib/scope';
-import { generateStudentFees, recordPayment, addDemand } from '@/lib/fees';
+import { generateStudentFees, recordPayment, addDemand, clearStudentFeeAmounts } from '@/lib/fees';
 import { submitRequest } from '@/lib/approvals';
 import { feeExceptionFacts } from '@/lib/approvalFacts';
 
@@ -198,15 +198,24 @@ export async function rollbackInstallments(personId: string, fd: FormData) {
   await act(backOf(fd, '/fees/generate'), async () => {
     const ids = fd.getAll('demand_ids').map(String).filter(Boolean);
     if (!ids.length) throw new Error('Tick at least one installment to roll back.');
-    const lines = await sql`select d.id, d.description, d.period_label, d.source_type,
+    const lines = await sql`select d.id, d.description, d.period_label, d.source_type, d.academic_year_id, d.fee_type_code,
         exists (select 1 from fee_allocation fa where fa.demand_id = d.id) paid, exists (select 1 from fee_exemption fe where fe.demand_id = d.id) excepted
       from fee_demand d where d.id in ${sql(ids)} and d.person_id = ${personId} and d.enterprise_id = ${u.enterpriseId}`;
     if (lines.length !== ids.length) throw new Error('Some installments were not found for this student. Refresh the page.');
     const bad = lines.filter((l) => l.source_type !== 'STRUCTURE' || l.paid || l.excepted);
     if (bad.length) throw new Error(`Cannot roll back ${bad.map((l) => `${l.description}${l.period_label ? ` ${l.period_label}` : ''}`).join(', ')}: only generated installments without receipts or fee exceptions can be rolled back.`);
-    await sql`delete from fee_demand where id in ${sql(ids)}`;
+    let cleared = 0;
+    await sql.begin(async (tx) => {
+      await tx`delete from fee_demand where id in ${tx(ids)}`;
+      // the fee amount kept on the student for those years / fee types goes too
+      for (const ayId of new Set(lines.map((l) => String(l.academic_year_id ?? '')).filter(Boolean))) {
+        const [ay] = await tx`select * from academic_year where id = ${ayId}`;
+        const types = [...new Set(lines.filter((l) => String(l.academic_year_id) === ayId).map((l) => String(l.fee_type_code)))];
+        cleared += await clearStudentFeeAmounts(tx, [personId], ay, types, u.username);
+      }
+    });
     const [st] = await sql`select assignment_number from assignment where person_id = ${personId} and assignment_type = 'STUDENT'`;
-    return { msg: `${ids.length} installment(s) of ${st?.assignment_number ?? 'the student'} have been rolled back: ${lines.map((l) => `${l.description}${l.period_label ? ` ${l.period_label}` : ''}`).join(', ')}.` };
+    return { msg: `${ids.length} installment(s) of ${st?.assignment_number ?? 'the student'} have been rolled back: ${lines.map((l) => `${l.description}${l.period_label ? ` ${l.period_label}` : ''}`).join(', ')}.${cleared ? ' The fee amount kept on the student has been removed too – generating again uses the fee structures.' : ''}` };
   });
 }
 
@@ -243,12 +252,17 @@ async function rollbackFees(u: SessionUser, ay: Record<string, any>, scope: { wh
   }
   const ids = lines.filter((l) => !blocked.has(String(l.person_id))).map((l) => l.id);
   const students = new Set(lines.filter((l) => !blocked.has(String(l.person_id))).map((l) => String(l.person_id)));
-  if (ids.length) await sql`delete from fee_demand where id in ${sql(ids)}`;
+  let cleared = 0;
+  if (ids.length) await sql.begin(async (tx) => {
+    await tx`delete from fee_demand where id in ${tx(ids)}`;
+    // the fee amount kept on the student (admission / Change Fee Frequency) goes too
+    cleared = await clearStudentFeeAmounts(tx, [...students], ay, feeTypes, u.username);
+  });
   const kept = [...blocked.values()];
   const keptMsg = kept.length ? ` ${kept.length} student(s) kept because payments or fee exceptions are recorded: ${kept.slice(0, 10).join(', ')}${kept.length > 10 ? ` and ${kept.length - 10} more` : ''}.` : '';
   const hint = ' To roll them back too, delete those receipts / fee exceptions on the student\'s fee page (Fees › Collect Fees › the student) and run Roll Back again.';
   if (!ids.length) throw new Error(`Nothing was rolled back for ${scope.what}: payments or fee exceptions are recorded for ${kept.slice(0, 10).join(', ')}${kept.length > 10 ? ` and ${kept.length - 10} more` : ''}.${hint}`);
-  return { msg: `${ids.length} generated fee installment(s) have been rolled back for ${students.size} student(s) – ${scope.what}, ${ay.name}.${keptMsg}${kept.length ? hint : ''}` };
+  return { msg: `${ids.length} generated fee installment(s) have been rolled back for ${students.size} student(s) – ${scope.what}, ${ay.name}.${cleared ? ` The fee amount kept on ${cleared} student(s) has been removed too – generating again uses the fee structures.` : ''}${keptMsg}${kept.length ? hint : ''}` };
 }
 
 // ---------------------------------------------------- student fee page

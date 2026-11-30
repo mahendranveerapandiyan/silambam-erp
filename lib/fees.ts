@@ -203,3 +203,18 @@ export async function paymentQrsFor(personId: string, asOf: string) {
         where a.person_id = ${personId} and a.assignment_type = 'STUDENT'))
     order by q.business_unit_id nulls first, q.id`;
 }
+
+/**
+ * Rolling fees back also removes the fee amount kept on the student (set on admission or by
+ * Change Fee Frequency) for the academic year, so generating again uses the fee structures.
+ * Applies to the assignment versions that overlap the year; returns how many students changed.
+ */
+export async function clearStudentFeeAmounts(tx: Tx, personIds: string[], ay: Row, feeTypes: string[] = [], by = 'SYSTEM') {
+  if (!personIds.length) return 0;
+  const rows = await tx`update assignment_f af set fee_amount = null, fee_type_code = null, last_updated_by = ${by}, last_update_date = now()
+    from assignment a where a.id = af.id and a.assignment_type = 'STUDENT' and a.person_id in ${tx(personIds)}
+      and af.fee_amount is not null and af.effective_start_date <= ${ay.end_date} and af.effective_end_date >= ${ay.start_date}
+      ${feeTypes.length ? tx`and af.fee_type_code in ${tx(feeTypes)}` : tx``}
+    returning a.person_id`;
+  return new Set(rows.map((r) => String(r.person_id))).size;
+}
