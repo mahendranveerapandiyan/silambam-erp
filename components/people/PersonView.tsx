@@ -1,3 +1,4 @@
+import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth';
@@ -41,7 +42,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const tab = typeof sp.tab === 'string' ? sp.tab : 'overview';
   const back = here(`${base}/${personId}`, sp);
   const tabs: [string, string][] = stu
-    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ['events', 'Events'], ['aor', 'Responsibilities']]
+    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
     : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities']];
   const contacts = await sql`select * from person_contact where person_id = ${personId} order by primary_flag desc, id`;
   const ids = await identifiersOf(personId);
@@ -75,7 +76,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       {tab === 'attendance' && <Attendance />}
       {tab === 'fees' && <Fees />}
       {tab === 'exams' && <Exams />}
-      {tab === 'events' && <Events />}
+      {tab === 'events' && EVENTS_ENABLED && <Events />}
       {tab === 'classes' && <Classes />}
     </div>
   );

@@ -1,3 +1,4 @@
+import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -37,7 +38,7 @@ export default async function Dashboard() {
   const [lowStock] = await sql`select count(*)::int n from (select i.id, t.business_unit_id, sum(t.quantity) q, i.reorder_level from item i join stock_txn t on t.item_id = i.id
     where i.enterprise_id = ${E} and i.active_flag = 'Y' group by 1, 2, 4 having sum(t.quantity) <= i.reorder_level) x`;
   const exams = await sql`select id, name, exam_date, exam_type_code from exam where enterprise_id = ${E} and exam_date between ${today} and ${addDays(today, 60)} and status_code = 'SCHEDULED' order by exam_date limit 5`;
-  const events = await sql`select id, name, start_date, event_type_code from event where enterprise_id = ${E} and end_date >= ${today} and status_code in ('PLANNED','OPEN') order by start_date limit 5`;
+  const events = !EVENTS_ENABLED ? [] : await sql`select id, name, start_date, event_type_code from event where enterprise_id = ${E} and end_date >= ${today} and status_code in ('PLANNED','OPEN') order by start_date limit 5`;
   const classes = await myClasses(u, today);
   const classAtt = classes.length > 0 && classes.length <= 20 ? await sql`select class_id, section_id, count(*)::int marked from student_attendance where attendance_date = ${today} group by 1, 2` : [];
   const markedMap = new Map(classAtt.map((r) => [`${r.class_id}:${r.section_id}`, r.marked]));
@@ -132,11 +133,11 @@ export default async function Dashboard() {
           {exams.map((e) => <div key={e.id} className="flex justify-between border-b border-black/5 py-1.5 text-sm"><Link className="link" href={`/exams/${e.id}`}>{e.name}</Link><span>{fmtDate(e.exam_date)}</span></div>)}
           {!exams.length && <Empty>None in the next 60 days.</Empty>}
         </div>
-        <div className="card">
+        {EVENTS_ENABLED && (<div className="card">
           <h2 className="h2">Upcoming Events</h2>
           {events.map((e) => <div key={e.id} className="flex justify-between border-b border-black/5 py-1.5 text-sm"><Link className="link" href={`/events/${e.id}`}>{e.name}</Link><span>{L('EVENT_TYPE', e.event_type_code)} · {fmtDate(e.start_date)}</span></div>)}
           {!events.length && <Empty />}
-        </div>
+        </div>)}
       </div>
     </div>
   );

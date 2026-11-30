@@ -1,3 +1,4 @@
+import { EVENTS_ENABLED } from './features';
 // Menu: every item is a task guarded by its own privilege (VIEW shows it).
 /** `hideWith`: not shown to users who hold that privilege with write access (they have a better task). */
 export type MenuItem = { label: string; href: string; priv: string; hideWith?: string };
@@ -136,5 +137,5 @@ export function lookupPrivs(type: string): string[] {
 
 export function menuFor(privs: Record<string, number>): MenuGroup[] {
   const has = (p: string) => p.split('|').some((c) => (privs[c] ?? 0) >= 1);
-  return MENU.map((g) => ({ ...g, items: g.items.filter((i) => has(i.priv) && !(i.hideWith && (privs[i.hideWith] ?? 0) >= 3)) })).filter((g) => g.items.length);
+  return MENU.filter((g) => EVENTS_ENABLED || g.label !== 'Events').map((g) => ({ ...g, items: g.items.filter((i) => has(i.priv) && !(i.hideWith && (privs[i.hideWith] ?? 0) >= 3)) })).filter((g) => g.items.length);
 }

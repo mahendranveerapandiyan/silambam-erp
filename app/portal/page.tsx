@@ -1,3 +1,4 @@
+import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -74,9 +75,9 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
           <table className="tbl"><tbody>{exams.map((e) => <tr key={e.id}><td>{fmtDate(e.exam_date)}</td><td>{e.name}<div className="text-xs">{L('EXAM_TYPE', e.exam_type_code)}</div></td>
             <td>{e.published_flag === 'Y' ? <><Badge color={STATUS_COLOR[e.result_code]}>{L('EXAM_RESULT', e.result_code)}</Badge> {e.percentage !== null && `${e.percentage}%`} {e.grade_rating && <Badge color="blue">{e.grade_rating}</Badge>}</> : <Badge>Scheduled</Badge>}</td></tr>)}</tbody></table>
           {!exams.length && <Empty />}</div>
-        <div className="card"><h2 className="h2">Events</h2>
+        {EVENTS_ENABLED && (<div className="card"><h2 className="h2">Events</h2>
           <table className="tbl"><tbody>{events.map((e) => <tr key={e.id}><td>{fmtDate(e.start_date)}</td><td>{e.name}<div className="text-xs">{e.venue}</div></td><td>{e.achievement}</td></tr>)}</tbody></table>
-          {!events.length && <Empty />}</div>
+          {!events.length && <Empty />}</div>)}
       </div>
       <div className="card"><h2 className="h2">Recent Attendance</h2>
         <div className="flex flex-wrap gap-1">{att.slice(0, 40).map((r) => <span key={r.id} title={`${fmtDate(r.attendance_date)} – ${L('ATTENDANCE_STATUS', r.status_code)}`}><Badge color={STATUS_COLOR[r.status_code]}>{r.attendance_date.slice(8)}/{r.attendance_date.slice(5, 7)} {r.status_code}</Badge></span>)}</div>
