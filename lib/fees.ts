@@ -218,3 +218,16 @@ export async function clearStudentFeeAmounts(tx: Tx, personIds: string[], ay: Ro
     returning a.person_id`;
   return new Set(rows.map((r) => String(r.person_id))).size;
 }
+
+/**
+ * "Collected by" on receipts: the first, middle and last name of the staff member whose login
+ * recorded the payment (as on the payment date); the login's display name / user name otherwise.
+ * Use with the payment aliased as fp.
+ */
+export const collectorName = sql`coalesce(
+  (select nullif(trim(concat_ws(' ', nullif(f.first_name, ''), nullif(f.middle_name, ''), nullif(f.last_name, ''))), '')
+     from user_account ua join person_f f on f.id = ua.person_id
+     where lower(ua.username) = lower(fp.collected_by) and ua.enterprise_id = fp.enterprise_id
+     order by (fp.payment_date between f.effective_start_date and f.effective_end_date) desc, f.effective_start_date desc limit 1),
+  (select ua.display_name from user_account ua where lower(ua.username) = lower(fp.collected_by) and ua.enterprise_id = fp.enterprise_id limit 1),
+  fp.collected_by)`;

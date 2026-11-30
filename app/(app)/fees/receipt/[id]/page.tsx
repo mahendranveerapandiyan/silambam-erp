@@ -6,11 +6,12 @@ import { assertStudentAccess } from '@/lib/scope';
 import { enterpriseInfo } from '@/lib/theme';
 import { fmtDate, money, todayISO } from '@/lib/util';
 import { PrintButton } from '@/components/client';
+import { collectorName } from '@/lib/fees';
 
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
   const u = await requirePriv(['CD_FEE_COLLECT_PRV', 'CD_FEE_SUMMARY_PRV'], 'READ');
   const { id } = await params;
-  const [p] = await sql`select fp.*, a.assignment_number, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = fp.person_id order by effective_start_date desc limit 1) full_name,
+  const [p] = await sql`select fp.*, ${collectorName} collector_name, a.assignment_number, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = fp.person_id order by effective_start_date desc limit 1) full_name,
     (select name from business_unit_f b where b.id = fp.business_unit_id order by effective_start_date desc limit 1) bu_name
     from fee_payment fp join assignment a on a.person_id = fp.person_id and a.assignment_type = 'STUDENT' where fp.id = ${id}`;
   if (!p) notFound();
@@ -34,7 +35,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
           <tbody>{lines.map((l, i) => <tr key={i}><td>{l.description} {l.period_label}</td><td className="text-right">{money(l.amount)}</td></tr>)}</tbody>
           <tfoot><tr className="font-bold"><td>Total</td><td className="text-right">{money(p.amount)}</td></tr></tfoot></table>
         <div className="mt-3 text-sm">Mode: {L('PAYMENT_MODE', p.payment_mode_code)}{p.reference && ` · Ref ${p.reference}`}</div>
-        <div className="mt-8 flex justify-between text-xs text-gray-500"><span>Collected by {p.collected_by}</span><span>Authorised signatory</span></div>
+        <div className="mt-8 flex justify-between text-xs text-gray-500"><span>Collected by {p.collector_name}</span><span>Authorised signatory</span></div>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import { getAsOf } from '@/lib/asof';
 import { sql } from '@/lib/db';
 import { assignmentFor, personDetail } from '@/lib/people';
 import { lk, lookupOptions } from '@/lib/lookups';
-import { paymentQrsFor, totals } from '@/lib/fees';
+import { paymentQrsFor, totals, collectorName } from '@/lib/fees';
 import { fmtDate, money, todayISO, monthEndISO } from '@/lib/util';
 import { PageHeader, Flash, Back, Badge, Empty, Field, Select, STATUS_COLOR, type SP, here } from '@/components/ui';
 import { ConfirmButton, CheckAll } from '@/components/client';
@@ -32,7 +32,7 @@ export default async function StudentFees({ params, searchParams }: { params: Pr
     const [L, modes, reasons, feeTypes, freqs] = [await lk(), await lookupOptions('PAYMENT_MODE', asOf), await lookupOptions('EXEMPTION_REASON', asOf), await lookupOptions('FEE_TYPE', asOf), await lookupOptions('FEE_FREQUENCY', asOf)];
     const demands = await sql`select d.*, y.name ay_name, (select coalesce(sum(amount),0) from fee_exemption e where e.demand_id = d.id and e.status_code = 'PENDING') pending_exempt
       from fee_demand_v d left join academic_year y on y.id = d.academic_year_id where d.person_id = ${id} and d.cancelled_flag = 'N' order by d.due_date, d.id`;
-    const payments = await sql`select fp.*, (select string_agg(fd.description || coalesce(' ' || fd.period_label, ''), ', ') from fee_allocation fa join fee_demand fd on fd.id = fa.demand_id where fa.payment_id = fp.id) applied_to
+    const payments = await sql`select fp.*, ${collectorName} collector_name, (select string_agg(fd.description || coalesce(' ' || fd.period_label, ''), ', ') from fee_allocation fa join fee_demand fd on fd.id = fa.demand_id where fa.payment_id = fp.id) applied_to
       from fee_payment fp where person_id = ${id} order by payment_date desc, id desc`;
     const exemptions = await sql`select e.*, d.description, d.period_label from fee_exemption e join fee_demand d on d.id = e.demand_id where d.person_id = ${id} order by e.requested_at desc`;
     const qrs = await paymentQrsFor(id, asOf);
@@ -150,7 +150,7 @@ export default async function StudentFees({ params, searchParams }: { params: Pr
                 <tbody>{payments.map((r) => (
                   <tr key={r.id} className={r.status_code === 'CANCELLED' ? 'line-through opacity-50' : ''}>
                     <td><Link className="link" href={`/fees/receipt/${r.id}`}>{r.receipt_number}</Link></td><td>{fmtDate(r.payment_date)}</td><td className="text-right">{money(r.amount)}</td>
-                    <td>{L('PAYMENT_MODE', r.payment_mode_code)}</td><td>{r.reference}</td><td className="text-xs">{r.applied_to}</td><td className="text-xs">{r.collected_by}</td>
+                    <td>{L('PAYMENT_MODE', r.payment_mode_code)}</td><td>{r.reference}</td><td className="text-xs">{r.applied_to}</td><td className="text-xs">{r.collector_name}</td>
                     <td className="whitespace-nowrap"><div className="flex gap-1">
                       {canCancel && r.status_code === 'ACTIVE' && <form action={cancelPayment.bind(null, r.id)}><Back to={back} /><ConfirmButton className="btn btn-sm" message={`Cancel receipt ${r.receipt_number}? It stays on record as cancelled and its amounts become outstanding again.`}>Cancel</ConfirmButton></form>}
                       {(canCancel || (canCollect && [r.collected_by, r.created_by].some((x) => x && String(x).toLowerCase() === u.username.toLowerCase()))) &&
