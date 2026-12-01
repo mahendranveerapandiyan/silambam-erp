@@ -14,6 +14,10 @@ export async function saveItem(id: string | null, fd: FormData) {
     const o = formObj(fd);
     if (!o.name || !o.category_code) throw new Error('Name and category are required');
     const auto = !id && (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
+    const openQty = id ? 0 : Number(o.opening_qty || 0);
+    if (!Number.isFinite(openQty) || openQty < 0) throw new Error('Opening quantity cannot be negative');
+    if (openQty > 0 && !o.opening_bu) throw new Error('Choose the business unit that holds the opening quantity');
+    if (openQty > 0) { const [b] = await sql`select 1 from business_unit where id = ${o.opening_bu} and enterprise_id = ${u.enterpriseId}`; if (!b) throw new Error('Business unit not found'); }
     if (!auto && !o.code) throw new Error('Code is required (Enterprise › Code Generation sets item codes to Manual)');
     const v = { code: (o.code ?? '').toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, uom_code: o.uom_code ?? 'EA',
       unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y' };
@@ -25,9 +29,11 @@ export async function saveItem(id: string | null, fd: FormData) {
       if (auto) v.code = (await takeCode(tx, u.enterpriseId, 'items'))!;
       const [dup] = await tx`select 1 from item where enterprise_id = ${u.enterpriseId} and upper(code) = ${v.code}`;
       if (dup) throw new Error(`Item code ${v.code} is already used`);
-      await tx`insert into item ${tx({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })}`;
+      const [it] = await tx`insert into item ${tx({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })} returning id`;
+      if (openQty > 0) await tx`insert into stock_txn ${tx({ item_id: it.id, business_unit_id: o.opening_bu, txn_date: todayISO(), txn_type_code: 'RECEIPT', quantity: openQty,
+        unit_price: v.unit_price || null, reference: 'Opening stock', created_by: u.username })}`;
     });
-    return { to: '/inventory', msg: `${o.name} item has been ${id ? 'updated' : `created with code ${v.code}`}.` };
+    return { to: '/inventory', msg: `${o.name} item has been ${id ? 'updated' : `created with code ${v.code}${openQty > 0 ? ` and ${openQty} in stock` : ''}`}.` };
   });
 }
 

@@ -59,7 +59,13 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             <Field label="Active"><select name="active_flag" defaultValue={editing?.active_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
           </div>
           <div className="mt-3 flex gap-2"><button className="btn btn-primary">{editing ? 'Save' : 'Create'}</button>{editing && <a className="btn" href="/inventory">Cancel</a>}</div>
-          {!editing && <p className="muted mt-2"><Badge>Tip</Badge> Opening stock: create the item, then add a Stock Receipt per branch.</p>}
+          {!editing && (
+            <div className="mt-3 grid gap-3 border-t border-black/10 pt-3 sm:grid-cols-4">
+              <Field label="Opening Quantity" help="Stock on hand now (0 = none yet)"><input name="opening_qty" type="number" min={0} step="1" defaultValue={0} className="input" /></Field>
+              <Field label="At Business Unit" help="Required when the quantity is more than 0"><Select name="opening_bu" options={bus} value={bus.length === 1 ? bus[0].value : null} empty="Select…" /></Field>
+              <p className="muted self-end sm:col-span-2">Recorded as a Stock Receipt. More stock, or stock at other branches, is added in Inventory › Stock Entry.</p>
+            </div>
+          )}
         </form>
       )}
     </div>
