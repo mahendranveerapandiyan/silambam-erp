@@ -6,6 +6,7 @@ import { lk, lookupOptions } from '@/lib/lookups';
 import { money } from '@/lib/util';
 import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s } from '@/components/ui';
 import { saveItem } from './actions';
+import { previewCode } from '@/lib/structureCodes';
 
 export default async function Inventory({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_INVENTORY_ITEM_PRV');
@@ -18,6 +19,8 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
   const editing = items.find((i) => String(i.id) === s(sp.edit));
   const canEdit = can(u, 'CD_INVENTORY_ITEM_PRV', 'WRITE');
   const [cats, uoms] = [await lookupOptions('ITEM_CATEGORY', asOf), await lookupOptions('UOM', asOf)];
+  const nextCode = await previewCode(u.enterpriseId, 'items');
+  const autoCode = nextCode !== null;
   return (
     <div className="max-w-7xl">
       <PageHeader title="Items & Stock" subtitle="Stock on hand per branch. Rows in red are at or below the reorder level." />
@@ -43,7 +46,9 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
           <Back to="/inventory" />
           <h2 className="h2">{editing ? `Edit ${editing.code}` : 'New Item'}</h2>
           <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-9">
-            <Field label="Code *"><input name="code" defaultValue={editing?.code} className="input uppercase" required /></Field>
+            {editing ? <Field label="Code"><input name="code" defaultValue={editing.code} className="input uppercase" readOnly={autoCode} title={autoCode ? 'Generated code – it does not change' : undefined} /></Field>
+              : autoCode ? <Field label="Code" help="Generated (Enterprise › Code Generation)"><input value={nextCode ?? ''} readOnly className="input bg-slate-50 font-mono" aria-label="Next item code" /></Field>
+              : <Field label="Code *"><input name="code" className="input uppercase" required /></Field>}
             <Field label="Name *" className="sm:col-span-2"><input name="name" defaultValue={editing?.name} className="input" required /></Field>
             <Field label="Category *"><Select name="category_code" options={cats} value={editing?.category_code} required /></Field>
             <Field label="Size / Variant"><input name="size_label" defaultValue={editing?.size_label ?? ''} className="input" /></Field>

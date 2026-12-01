@@ -5,7 +5,7 @@ import { getAsOf } from '@/lib/asof';
 import { lookupOptions } from '@/lib/lookups';
 import { PageHeader, Flash, Field, Select, type SP } from '@/components/ui';
 import { saveEnterprise, saveCodeRules } from '../actions';
-import { CODE_ENTITIES, codeRules, previewCode } from '@/lib/structureCodes';
+import { CODE_ENTITIES, codeRules, previewCode, codeLabel } from '@/lib/structureCodes';
 import { getEntity } from '@/lib/entities';
 import { EditableForm } from '@/components/EditMode';
 
@@ -76,12 +76,12 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
                 const r = rules.get(k);
                 return (
                   <tr key={k}>
-                    <td className="font-medium">{getEntity(k)!.label}</td>
-                    <td><select name={`m_${k}`} defaultValue={r?.method_code ?? 'MANUAL'} className="input w-32" aria-label={`${getEntity(k)!.label} code`}><option value="MANUAL">Manual</option><option value="AUTO">Automatic</option></select></td>
-                    <td><input name={`p_${k}`} defaultValue={r?.prefix ?? ''} maxLength={10} placeholder="e.g. BR" className="input w-24 uppercase" aria-label={`${getEntity(k)!.label} prefix`} /></td>
-                    <td><select name={`s_${k}`} defaultValue={r ? r.separator ?? '' : '-'} className="input w-36" aria-label={`${getEntity(k)!.label} separator`}>{seps.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></td>
-                    <td><input name={`d_${k}`} type="number" min="1" max="10" defaultValue={r?.digits ?? 3} className="input w-20" aria-label={`${getEntity(k)!.label} length`} /></td>
-                    <td><input name={`n_${k}`} type="number" min="0" defaultValue={r?.start_no ?? 1} className="input w-24" aria-label={`${getEntity(k)!.label} start`} /></td>
+                    <td className="font-medium">{codeLabel(k)}</td>
+                    <td><select name={`m_${k}`} defaultValue={r?.method_code ?? 'MANUAL'} className="input w-32" aria-label={`${codeLabel(k)} code`}><option value="MANUAL">Manual</option><option value="AUTO">Automatic</option></select></td>
+                    <td><input name={`p_${k}`} defaultValue={r?.prefix ?? ''} maxLength={10} placeholder="e.g. BR" className="input w-24 uppercase" aria-label={`${codeLabel(k)} prefix`} /></td>
+                    <td><select name={`s_${k}`} defaultValue={r ? r.separator ?? '' : '-'} className="input w-36" aria-label={`${codeLabel(k)} separator`}>{seps.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></td>
+                    <td><input name={`d_${k}`} type="number" min="1" max="10" defaultValue={r?.digits ?? 3} className="input w-20" aria-label={`${codeLabel(k)} length`} /></td>
+                    <td><input name={`n_${k}`} type="number" min="0" defaultValue={r?.start_no ?? 1} className="input w-24" aria-label={`${codeLabel(k)} start`} /></td>
                     <td className="font-mono text-sm">{next.get(k) ?? <span className="font-sans text-xs text-slate-400">typed by the user</span>}</td>
                   </tr>);
               })}</tbody>

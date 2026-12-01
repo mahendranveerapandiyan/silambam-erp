@@ -3,7 +3,12 @@ import { sql, type Tx } from './db';
 import { getEntity } from './entities';
 
 /** Structure records whose codes can be generated (Enterprise › Code Generation). */
-export const CODE_ENTITIES = ['legal-employers', 'business-units', 'branches', 'classes', 'sections', 'jobs', 'student-grades', 'staff-grades', 'departments', 'positions'] as const;
+export const CODE_ENTITIES = ['legal-employers', 'business-units', 'branches', 'classes', 'sections', 'jobs', 'student-grades', 'staff-grades', 'departments', 'positions', 'items'] as const;
+
+/** Records outside the structure entities that also get generated codes. */
+const EXTRA: Record<string, { table: string; label: string }> = { items: { table: 'item', label: 'Inventory Item' } };
+export const codeTable = (key: string) => EXTRA[key]?.table ?? getEntity(key)!.table;
+export const codeLabel = (key: string) => EXTRA[key]?.label ?? getEntity(key)!.label;
 
 export type CodeRule = { entity_key: string; method_code: 'MANUAL' | 'AUTO'; prefix: string | null; separator: string | null; digits: number; start_no: number; next_no: number | null };
 
@@ -30,7 +35,7 @@ async function taken(tx: Tx | typeof sql, table: string, enterpriseId: string, c
 export async function previewCode(enterpriseId: string, key: string) {
   const r = await codeRule(enterpriseId, key);
   if (!r || r.method_code !== 'AUTO') return null;
-  const table = getEntity(key)!.table;
+  const table = codeTable(key);
   let n = r.next_no ?? r.start_no;
   for (let i = 0; i < 10000 && (await taken(sql, table, enterpriseId, formatCode(r, n))); i++) n++;
   return formatCode(r, n);
@@ -41,7 +46,7 @@ export async function takeCode(tx: Tx, enterpriseId: string, key: string) {
   const [r] = await tx`select * from structure_code_rule where enterprise_id = ${enterpriseId} and entity_key = ${key} for update`;
   if (!r || r.method_code !== 'AUTO') return null;
   const rule = { prefix: r.prefix, separator: r.separator, digits: Number(r.digits) };
-  const table = getEntity(key)!.table;
+  const table = codeTable(key);
   let n = r.next_no === null ? Number(r.start_no) : Number(r.next_no);
   for (let i = 0; i < 10000 && (await taken(tx, table, enterpriseId, formatCode(rule, n))); i++) n++;
   await tx`update structure_code_rule set next_no = ${n + 1} where enterprise_id = ${enterpriseId} and entity_key = ${key}`;

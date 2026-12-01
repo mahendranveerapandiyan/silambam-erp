@@ -5,18 +5,29 @@ import { act, backOf, formObj, todayISO } from '@/lib/util';
 import { addDemand } from '@/lib/fees';
 import { assertStudentAccess } from '@/lib/scope';
 import { academicYearOn } from '@/lib/people';
+import { codeRule, takeCode } from '@/lib/structureCodes';
 import { alertLowStock, stockBefore } from '@/lib/itemRequests';
 
 export async function saveItem(id: string | null, fd: FormData) {
   const u = await requirePriv('CD_INVENTORY_ITEM_PRV', 'WRITE');
   await act(backOf(fd, '/inventory'), async () => {
     const o = formObj(fd);
-    if (!o.code || !o.name || !o.category_code) throw new Error('Code, name and category are required');
-    const v = { code: o.code.toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, uom_code: o.uom_code ?? 'EA',
+    if (!o.name || !o.category_code) throw new Error('Name and category are required');
+    const auto = !id && (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
+    if (!auto && !o.code) throw new Error('Code is required (Enterprise › Code Generation sets item codes to Manual)');
+    const v = { code: (o.code ?? '').toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, uom_code: o.uom_code ?? 'EA',
       unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y' };
-    if (id) await sql`update item set ${sql({ ...v, last_updated_by: u.username, last_update_date: new Date() })} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
-    else await sql`insert into item ${sql({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })}`;
-    return { to: '/inventory', msg: `${o.name} item has been ${id ? 'updated' : 'created'}.` };
+    if (id) {
+      // the code of an existing item stays as it is
+      const { code: _keep, ...rest } = v;
+      await sql`update item set ${sql({ ...rest, ...(o.code ? { code: v.code } : {}), last_updated_by: u.username, last_update_date: new Date() })} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    } else await sql.begin(async (tx) => {
+      if (auto) v.code = (await takeCode(tx, u.enterpriseId, 'items'))!;
+      const [dup] = await tx`select 1 from item where enterprise_id = ${u.enterpriseId} and upper(code) = ${v.code}`;
+      if (dup) throw new Error(`Item code ${v.code} is already used`);
+      await tx`insert into item ${tx({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })}`;
+    });
+    return { to: '/inventory', msg: `${o.name} item has been ${id ? 'updated' : `created with code ${v.code}`}.` };
   });
 }
 

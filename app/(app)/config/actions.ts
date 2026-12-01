@@ -333,13 +333,12 @@ async function checkCountryRule(tag: string | null) {
 export async function saveCodeRules(fd: FormData) {
   const u = await requirePriv('CD_ENTERPRISE_PRV', 'WRITE');
   await act(backOf(fd, '/config/enterprise'), async () => {
-    const { CODE_ENTITIES } = await import('@/lib/structureCodes');
-    const { getEntity } = await import('@/lib/entities');
+    const { CODE_ENTITIES, codeLabel } = await import('@/lib/structureCodes');
     const o = formObj(fd);
     let n = 0;
     await sql.begin(async (tx) => {
       for (const key of CODE_ENTITIES) {
-        const label = getEntity(key)!.label;
+        const label = codeLabel(key);
         const method = o[`m_${key}`] === 'AUTO' ? 'AUTO' : 'MANUAL';
         const prefix = (o[`p_${key}`] ?? '').toUpperCase() || null;
         const sep = o[`s_${key}`] ?? '';
