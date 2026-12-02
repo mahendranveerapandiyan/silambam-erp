@@ -158,3 +158,31 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
     return { msg: `Sale of ₹${total} to ${who.trim()} has been recorded and paid (${desc.join(', ')}). The amount is in Finance as income.` };
   });
 }
+
+/**
+ * Delete an item that was never used: no sales, hand-overs, item requests or purchases in Finance.
+ * Its own stock receipts / adjustments (e.g. the opening stock) go with it.
+ */
+export async function deleteItem(id: string, fd: FormData) {
+  const u = await requirePriv('CD_INVENTORY_ITEM_PRV', 'WRITE');
+  await act(backOf(fd, '/inventory'), async () => {
+    const [it] = await sql`select * from item where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!it) throw new Error('Item not found');
+    const [use] = await sql`select
+        (select count(*) from stock_txn where item_id = ${id} and txn_type_code not in ('RECEIPT', 'ADJUSTMENT', 'RETURN'))::int moves,
+        (select count(*) from stock_txn where item_id = ${id} and finance_txn_id is not null)::int bought,
+        (select count(*) from item_request_line where item_id = ${id})::int requests`;
+    const why = [use.moves && `${use.moves} sale / hand-over record(s)`, use.requests && `${use.requests} item request(s)`, use.bought && `${use.bought} purchase line(s) in Finance`].filter(Boolean);
+    if (why.length) throw new Error(`${it.name} cannot be deleted – it has ${why.join(', ')}. Set Active to No instead, so it is no longer offered.`);
+    await sql.begin(async (tx) => {
+      await tx`delete from stock_txn where item_id = ${id}`;
+      await tx`delete from item where id = ${id}`;
+    });
+    return { to: '/inventory', msg: `${it.name} (${it.code}) has been deleted.` };
+  });
+}
+
+/** The item edit form: Save, or Delete Item (button _del). */
+export async function saveOrDelete(id: string, fd: FormData) {
+  return fd.get('_del') ? deleteItem(id, fd) : saveItem(id, fd);
+}

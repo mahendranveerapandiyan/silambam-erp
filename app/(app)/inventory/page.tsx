@@ -5,7 +5,8 @@ import { refOptions } from '@/lib/dt';
 import { lk, lookupOptions } from '@/lib/lookups';
 import { money } from '@/lib/util';
 import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s } from '@/components/ui';
-import { saveItem } from './actions';
+import { saveItem, saveOrDelete } from './actions';
+import { ConfirmButton } from '@/components/client';
 import { previewCode } from '@/lib/structureCodes';
 
 export default async function Inventory({ searchParams }: { searchParams: SP }) {
@@ -18,6 +19,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
     from item i where enterprise_id = ${u.enterpriseId} order by category_code, name, size_label`;
   const editing = items.find((i) => String(i.id) === s(sp.edit));
   const canEdit = can(u, 'CD_INVENTORY_ITEM_PRV', 'WRITE');
+  const stockOf = (i: Record<string, any>) => Object.values(i.stock as Record<string, number>).reduce((a, b) => a + Number(b), 0);
   const [cats, uoms] = [await lookupOptions('ITEM_CATEGORY', asOf), await lookupOptions('UOM', asOf)];
   const nextCode = await previewCode(u.enterpriseId, 'items');
   const autoCode = nextCode !== null;
@@ -42,7 +44,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
         {!items.length && <Empty />}
       </div>
       {canEdit && (
-        <form id="item" action={saveItem.bind(null, editing?.id ?? null)} className="card">
+        <form id="item" action={editing ? saveOrDelete.bind(null, String(editing.id)) : saveItem.bind(null, null)} className="card">
           <Back to="/inventory" />
           <h2 className="h2">{editing ? `Edit ${editing.code}` : 'New Item'}</h2>
           <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-9">
@@ -58,7 +60,8 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             <Field label="For Sale *" help="No = lent to staff on an Item Pass"><select name="for_sale_flag" defaultValue={editing?.for_sale_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
             <Field label="Active"><select name="active_flag" defaultValue={editing?.active_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
           </div>
-          <div className="mt-3 flex gap-2"><button className="btn btn-primary">{editing ? 'Save' : 'Create'}</button>{editing && <a className="btn" href="/inventory">Cancel</a>}</div>
+          <div className="mt-3 flex gap-2"><button className="btn btn-primary">{editing ? 'Save' : 'Create'}</button>{editing && <a className="btn" href="/inventory">Cancel</a>}
+            {editing && <ConfirmButton className="btn btn-danger ml-auto" name="_del" value="1" message={`Delete ${editing.name} (${editing.code})?${stockOf(editing) ? ` Its ${stockOf(editing)} in stock are removed with it.` : ''} Items with sales, hand-overs, requests or purchases cannot be deleted – set Active to No instead.`}>Delete Item</ConfirmButton>}</div>
           {!editing && (
             <div className="mt-3 grid gap-3 border-t border-black/10 pt-3 sm:grid-cols-4">
               <Field label="Opening Quantity" help="Stock on hand now (0 = none yet)"><input name="opening_qty" type="number" min={0} step="1" defaultValue={0} className="input" /></Field>

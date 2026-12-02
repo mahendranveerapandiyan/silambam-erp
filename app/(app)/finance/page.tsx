@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { getAsOf } from '@/lib/asof';
 import { sql } from '@/lib/db';
@@ -23,7 +24,7 @@ export default async function Finance({ searchParams }: { searchParams: SP }) {
   const expense = rows.filter((r) => r.txn_kind === 'EXPENSE').reduce((a, r) => a + Number(r.amount), 0);
   return (
     <div className="max-w-6xl">
-      <PageHeader title="Income & Expenses" subtitle="Fee collections are included automatically. Record other income and all expenses here." />
+      <PageHeader title="Income & Expenses" subtitle="Fee collections are included automatically. Record other income and all expenses here." actions={<Link href="/finance/purchase" className="btn btn-primary">Inventory Purchase</Link>} />
       <Flash sp={sp} />
       <form className="card mb-4 flex flex-wrap gap-2"><input type="month" name="month" defaultValue={month} className="input w-44" /><Select name="bu" options={bus} value={bu} empty="All business units" className="input max-w-xs" /><AutoSubmit /></form>
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
@@ -37,7 +38,7 @@ export default async function Finance({ searchParams }: { searchParams: SP }) {
         <Field label="Category *" className="sm:col-span-2">
           <select name="category" className="input" required defaultValue="">
             <option value="" disabled>Choose…</option>
-            <optgroup label="Expense">{exp.map((x) => <option key={x.value} value={`EXPENSE:${x.value}`} data-code={x.value}>{x.label}</option>)}</optgroup>
+            <optgroup label="Expense">{exp.filter((x) => x.value !== 'INVENTORY_PURCHASE').map((x) => <option key={x.value} value={`EXPENSE:${x.value}`} data-code={x.value}>{x.label}</option>)}</optgroup>
             <optgroup label="Income">{inc.map((x) => <option key={x.value} value={`INCOME:${x.value}`} data-code={x.value}>{x.label}</option>)}</optgroup>
           </select>
         </Field>
@@ -52,9 +53,9 @@ export default async function Finance({ searchParams }: { searchParams: SP }) {
         <table className="tbl"><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Business Unit</th><th>Description</th><th className="text-right">Amount</th><th>By</th><th></th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.id}><td>{fmtDate(r.txn_date)}</td><td><Badge color={r.txn_kind === 'INCOME' ? 'green' : 'red'}>{r.txn_kind === 'INCOME' ? 'Income' : 'Expense'}</Badge></td>
-              <td>{L(r.txn_kind === 'INCOME' ? 'INCOME_CATEGORY' : 'EXPENSE_CATEGORY', r.category_code)}</td><td>{r.bu_name ?? 'Head office'}</td><td>{r.description}</td>
+              <td>{L(r.txn_kind === 'INCOME' ? 'INCOME_CATEGORY' : 'EXPENSE_CATEGORY', r.category_code)}</td><td>{r.bu_name ?? 'Head office'}</td><td>{r.description}{r.supplier_name && <div className="text-xs text-slate-500">{r.supplier_name}{r.reference ? ` · ${r.reference}` : ''}</div>}</td>
               <td className="text-right">{money(r.amount)}</td><td className="text-xs">{r.created_by}</td>
-              <td><form action={saveTxn}><Back to={`/finance?month=${month}`} /><input type="hidden" name="_delete" value={r.id} /><ConfirmButton className="btn btn-sm" message="Delete this entry?">✕</ConfirmButton></form></td></tr>))}</tbody></table>
+              <td><form action={saveTxn}><Back to={`/finance?month=${month}`} /><input type="hidden" name="_delete" value={r.id} /><ConfirmButton className="btn btn-sm" message={r.category_code === 'INVENTORY_PURCHASE' ? 'Delete this purchase? Its items are taken back out of stock.' : 'Delete this entry?'}>✕</ConfirmButton></form></td></tr>))}</tbody></table>
         {!rows.length && <Empty />}
       </div>
     </div>
