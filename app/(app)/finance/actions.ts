@@ -45,6 +45,9 @@ export async function savePurchase(fd: FormData) {
     if (!o.payment_mode_code) throw new Error('Choose how the purchase was paid');
     const [bu] = await sql`select 1 from business_unit where id = ${o.business_unit_id} and enterprise_id = ${u.enterpriseId}`;
     if (!bu) throw new Error('Business unit not found');
+    const [sup] = o.supplier_id ? await sql`select id, name, active_flag from supplier where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId}` : [];
+    if (o.supplier_id && (!sup || sup.active_flag !== 'Y')) throw new Error('Choose an active supplier');
+    o.supplier_name = sup?.name ?? null;
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price')];
     const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
@@ -76,7 +79,7 @@ export async function savePurchase(fd: FormData) {
         ids.push({ id, l });
       }
       const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
-        amount: total, payment_mode_code: o.payment_mode_code, description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, created_by: u.username })} returning id`;
+        amount: total, payment_mode_code: o.payment_mode_code, description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;
       for (const { id, l } of ids)
         await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'RECEIPT', quantity: l.qty, unit_price: l.cost,
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;

@@ -3,10 +3,10 @@ import { sql, type Tx } from './db';
 import { getEntity } from './entities';
 
 /** Structure records whose codes can be generated (Enterprise › Code Generation). */
-export const CODE_ENTITIES = ['legal-employers', 'business-units', 'branches', 'classes', 'sections', 'jobs', 'student-grades', 'staff-grades', 'departments', 'positions', 'items'] as const;
+export const CODE_ENTITIES = ['legal-employers', 'business-units', 'branches', 'classes', 'sections', 'jobs', 'student-grades', 'staff-grades', 'departments', 'positions', 'items', 'suppliers'] as const;
 
 /** Records outside the structure entities that also get generated codes. */
-const EXTRA: Record<string, { table: string; label: string }> = { items: { table: 'item', label: 'Inventory Item' } };
+const EXTRA: Record<string, { table: string; label: string }> = { items: { table: 'item', label: 'Inventory Item' }, suppliers: { table: 'supplier', label: 'Supplier' } };
 export const codeTable = (key: string) => EXTRA[key]?.table ?? getEntity(key)!.table;
 export const codeLabel = (key: string) => EXTRA[key]?.label ?? getEntity(key)!.label;
 

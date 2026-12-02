@@ -686,5 +686,14 @@
    "ACCOUNTANT": "R"
   },
   "seq": 635
+ },
+ {
+  "code": "CD_SUPPLIER_PRV",
+  "name": "Suppliers",
+  "module": "Finance",
+  "defaults": {
+   "ACCOUNTANT": "W"
+  },
+  "seq": 720
  }
 ]

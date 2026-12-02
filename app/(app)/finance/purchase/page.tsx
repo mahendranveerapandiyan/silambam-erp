@@ -19,6 +19,8 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
       (select t.unit_price from stock_txn t where t.item_id = i.id and t.txn_type_code = 'RECEIPT' and t.unit_price is not null order by t.txn_date desc, t.id desc limit 1) last_cost
     from item i where i.enterprise_id = ${u.enterpriseId} and i.active_flag = 'Y' order by i.name, i.size_label`)
     .map((i) => ({ value: String(i.id), label: `${i.name}${i.size_label ? ` – ${i.size_label}` : ''} (${i.code})`, cost: Number(i.last_cost ?? i.unit_price ?? 0) }));
+  const suppliers = (await sql`select id, code, name, city, payment_terms from supplier where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' order by name`)
+    .map((x) => ({ value: String(x.id), label: `${x.name}${x.city ? ` – ${x.city}` : ''}${x.payment_terms ? ` (${x.payment_terms})` : ''}`, code: x.code }));
   const recent = await sql`select f.id, f.txn_date, f.amount, f.supplier_name, f.reference, f.description,
       (select name from business_unit_f b where b.id = f.business_unit_id order by effective_start_date desc limit 1) bu
     from finance_txn f where f.enterprise_id = ${u.enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' order by f.txn_date desc, f.id desc limit 10`;
@@ -32,7 +34,8 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
           <Field label="Date *"><input type="date" name="txn_date" defaultValue={todayISO()} max={todayISO()} required className="input" /></Field>
           <Field label="Business Unit (stock goes here) *"><Select name="business_unit_id" options={bus} value={bus.length === 1 ? bus[0].value : null} required /></Field>
           <Field label="Paid by *"><Select name="payment_mode_code" options={modes} value="CASH" empty={false} /></Field>
-          <Field label="Supplier"><input name="supplier_name" className="input" placeholder="e.g. Madurai Sports Traders" /></Field>
+          <div><Field label="Supplier"><Select name="supplier_id" options={suppliers} empty="— No supplier (e.g. a local shop) —" /></Field>
+            <Link className="link mt-0.5 block text-xs" href="/finance/suppliers#supplier">+ Add a new supplier</Link></div>
           <Field label="Bill / Invoice No."><input name="reference" className="input" /></Field>
           <Field label="Notes"><input name="description" className="input" /></Field>
         </div>
