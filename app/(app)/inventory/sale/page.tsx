@@ -21,7 +21,7 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
     .map((x) => ({ value: x.assignment_number as string, label: (x.full_name || x.assignment_number) as string, code: x.assignment_number as string }));
   const staff = [...new Map((await activeStaffPeriods(u.enterpriseId)).filter((x) => today >= x.start_date && today <= x.end_date)
     .map((x) => [x.assignment_number, { value: x.assignment_number as string, label: (x.full_name || x.assignment_number) as string, code: x.assignment_number as string }])).values()];
-  const customers = (await sql`select id, code, name, phone, gstin from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' order by name`)
+  const customers = (await sql`select id, code, name, phone, gstin from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and is_customer = 'Y' order by name`)
     .map((c) => ({ value: String(c.id), label: `${c.name}${c.phone ? ` · ${c.phone}` : ''}${c.gstin ? ` · GSTIN ${c.gstin}` : ''}`, code: c.code as string }));
   const [buyerTypes, bus, modes] = [await lookupOptions('SALE_BUYER_TYPE', today), await refOptions('business-units', u.enterpriseId, today), await lookupOptions('PAYMENT_MODE', today)];
   return (

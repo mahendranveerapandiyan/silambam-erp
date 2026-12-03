@@ -17,7 +17,7 @@ export default async function Payables({ searchParams }: { searchParams: SP }) {
   const today = todayISO();
   const all = (await allSupplierBalances(u.enterpriseId)).filter((r) => r.owed > 0 || r.paid > 0 || r.credit > 0);
   const sid = s(sp.supplier);
-  const sup = sid ? (await sql`select * from supplier where id = ${sid} and enterprise_id = ${u.enterpriseId}`)[0] : null;
+  const sup = sid ? (await sql`select * from customer where id = ${sid} and enterprise_id = ${u.enterpriseId}`)[0] : null;
   const led = sup ? await supplierLedger(sql, String(sup.id)) : null;
   const pays = sup ? await sql`select p.*, (select id from finance_attachment a where a.supplier_payment_id = p.id limit 1) att from supplier_payment p where p.supplier_id = ${sup.id} order by p.payment_date desc, p.id desc` : [];
   const [modes, bus, L] = [await lookupOptions('PAYMENT_MODE', today), await refOptions('business-units', u.enterpriseId, today), await lk()];
@@ -25,7 +25,7 @@ export default async function Payables({ searchParams }: { searchParams: SP }) {
   return (
     <div className="max-w-6xl">
       <PageHeader title="Supplier Payables" subtitle="Purchases on credit, what has been paid and what is still owed. Payments and credit notes settle the oldest bills first."
-        actions={<><Link href="/finance/purchase" className="btn">Inventory Purchase</Link><Link href="/finance/suppliers" className="btn">Suppliers</Link></>} />
+        actions={<><Link href="/finance/purchase" className="btn">Inventory Purchase</Link><Link href="/finance/customers?f=SUPPLIER" className="btn">Suppliers</Link></>} />
       <Flash sp={sp} />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Owed to suppliers</div><div className="text-xl font-bold">{money(tot.out)}</div></div>

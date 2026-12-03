@@ -32,7 +32,7 @@ export async function supplierLedger(db: Tx | typeof sql, supplierId: string) {
 
 /** Every supplier's balance (for the payables list and the supplier page). */
 export async function allSupplierBalances(enterpriseId: string) {
-  const sups = await sql`select id, code, name, phone, credit_days, active_flag from supplier where enterprise_id = ${enterpriseId} order by name`;
+  const sups = await sql`select id, code, name, phone, credit_days, active_flag from customer where enterprise_id = ${enterpriseId} and (is_supplier = 'Y' or exists (select 1 from finance_txn f where f.supplier_id = customer.id)) order by name`;
   const rows: (Record<string, any> & Awaited<ReturnType<typeof supplierLedger>>)[] = [];
   for (const s of sups) rows.push({ ...(s as Record<string, any>), ...(await supplierLedger(sql, String(s.id))) });
   return rows;

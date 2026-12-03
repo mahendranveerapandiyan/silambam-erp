@@ -23,7 +23,7 @@ export async function movements(enterpriseId: string, from: string, to: string, 
       select 'EXPENSE', t.txn_date, t.created_by, t.payment_mode_code, -t.amount, coalesce(t.description, t.category_code), t.id
         from finance_txn t where t.enterprise_id = ${enterpriseId} and t.txn_kind = 'EXPENSE' and t.payment_status = 'PAID' and t.txn_date between ${from} and ${to}
       union all
-      select 'SUPPLIER', s.payment_date, s.created_by, s.payment_mode_code, -s.amount, 'Paid supplier ' || coalesce((select name from supplier x where x.id = s.supplier_id), ''), s.id
+      select 'SUPPLIER', s.payment_date, s.created_by, s.payment_mode_code, -s.amount, 'Paid supplier ' || coalesce((select name from customer x where x.id = s.supplier_id), ''), s.id
         from supplier_payment s where s.enterprise_id = ${enterpriseId} and s.payment_date between ${from} and ${to}
       union all
       select 'HANDOVER_OUT', h.handover_date, f.username, 'CASH', -h.amount, 'Handed to ' || t.display_name, h.id

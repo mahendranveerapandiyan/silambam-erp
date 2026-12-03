@@ -59,7 +59,7 @@ export async function supplierSummary(enterpriseId: string, from: string, to: st
       coalesce((select sum(amount) from finance_txn f where f.supplier_id = s.id and f.category_code = 'INVENTORY_PURCHASE' and f.payment_status = 'CREDIT' and f.txn_date between ${from} and ${to} ${bu ? sql`and f.business_unit_id = ${bu}` : sql``}), 0) credit,
       coalesce((select sum(amount) from purchase_return r where r.supplier_id = s.id and r.return_date between ${from} and ${to} ${bu ? sql`and r.business_unit_id = ${bu}` : sql``}), 0) returned,
       coalesce((select sum(amount) from supplier_payment p where p.supplier_id = s.id and p.payment_date between ${from} and ${to}), 0) paid
-    from supplier s where s.enterprise_id = ${enterpriseId} order by s.name`;
+    from customer s where s.enterprise_id = ${enterpriseId} and (s.is_supplier = 'Y' or exists (select 1 from finance_txn f where f.supplier_id = s.id)) order by s.name`;
   const body: (string | number)[][] = [];
   for (const s of sups) {
     const led = await supplierLedger(sql, String(s.id));
@@ -97,7 +97,7 @@ export async function gstSummary(enterpriseId: string, from: string, to: string,
   const t2: Table = { title: 'By GST rate', head: ['Rate', 'Taxable value', 'GST', 'Total'], rows: rRows, money: [1, 2, 3], foot: ['Total', sumCol(rRows, 1), sumCol(rRows, 2), sumCol(rRows, 3)] };
   const sups = await sql`select coalesce(s.name, f.supplier_name, 'No supplier') name, s.gstin, count(*)::int n, sum(coalesce(f.taxable_amount, f.amount)) taxable,
       sum(coalesce(f.cgst_amount, 0) + coalesce(f.sgst_amount, 0) + coalesce(f.igst_amount, 0)) gst, sum(f.amount) total
-    from finance_txn f left join supplier s on s.id = f.supplier_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and f.txn_date between ${from} and ${to} ${buF}
+    from finance_txn f left join customer s on s.id = f.supplier_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and f.txn_date between ${from} and ${to} ${buF}
     group by 1, 2 order by gst desc, 1`;
   const sRows = sups.map((s) => [String(s.name), s.gstin ?? '—', s.n, r2(s.taxable), r2(s.gst), r2(s.total)]);
   const t3: Table = { title: 'By supplier', head: ['Supplier', 'GSTIN', 'Bills', 'Taxable value', 'GST', 'Total'], rows: sRows, money: [3, 4, 5], foot: ['Total', '', sRows.reduce((t, r) => t + Number(r[2]), 0), sumCol(sRows, 3), sumCol(sRows, 4), sumCol(sRows, 5)] };

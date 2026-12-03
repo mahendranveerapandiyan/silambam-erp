@@ -22,7 +22,7 @@ export function PurchaseTerms({ suppliers, modes, today }: { suppliers: Sup[]; m
           <option value="">— No supplier (e.g. a local shop) —</option>
           {suppliers.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
         </select>
-        <a className="link mt-0.5 block text-xs" href="/finance/suppliers#supplier">+ Add a new supplier</a></label>
+        <a className="link mt-0.5 block text-xs" href="/finance/customers#customer">+ Add a supplier (Customers &amp; Suppliers)</a></label>
       <label className="block"><span className="label">Bill / Invoice No.</span><input name="reference" className="input" /></label>
       <label className="block"><span className="label">Bill / Invoice Date *</span><input type="date" name="bill_date" value={billDate} max={today} required onChange={(e) => setBillDate(e.target.value)} className="input" /></label>
       <label className="block"><span className="label">Payment *</span>
@@ -34,7 +34,7 @@ export function PurchaseTerms({ suppliers, modes, today }: { suppliers: Sup[]; m
         <div data-due-date>
           <span className="label">Due date</span>
           <div className="input flex items-center bg-slate-50 font-medium">{due ? show(due) : '—'}</div>
-          <span className="mt-0.5 block text-xs text-slate-500">{!s ? 'Choose the supplier' : s.creditDays ? `Bill date + ${s.creditDays} credit day(s) of ${s.label.split(' – ')[0].replace(/ \(.*\)$/, '')}` : <>No credit days set for this supplier – due on the bill date. <a className="link" href={`/finance/suppliers?edit=${s.value}#supplier`}>Set credit days</a></>}</span>
+          <span className="mt-0.5 block text-xs text-slate-500">{!s ? 'Choose the supplier' : s.creditDays ? `Bill date + ${s.creditDays} credit day(s) of ${s.label.split(' – ')[0].replace(/ \(.*\)$/, '')}` : <>No credit days set for this supplier – due on the bill date. <a className="link" href={`/finance/customers?edit=${s.value}#customer`}>Set credit days</a></>}</span>
         </div>
       )}
     </>

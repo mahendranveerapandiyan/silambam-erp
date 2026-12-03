@@ -5,7 +5,9 @@ import { parseGstin, GST_STATES, PAN_RE, PAN_TYPES } from '@/lib/gst';
 type C = Record<string, any> | null;
 
 /** Customer: individual or company; a GSTIN is checked as it is typed and fills in state, PAN and constitution. */
-export function CustomerForm({ c, nextCode }: { c: C; nextCode: string | null }) {
+export function CustomerForm({ c, nextCode, asSupplier = false }: { c: C; nextCode: string | null; asSupplier?: boolean }) {
+  const [isCust, setIsCust] = useState<boolean>(c ? c.is_customer === 'Y' : !asSupplier);
+  const [isSup, setIsSup] = useState<boolean>(c ? c.is_supplier === 'Y' : asSupplier);
   const [type, setType] = useState<string>(c?.customer_type ?? 'INDIVIDUAL');
   const [reg, setReg] = useState<boolean>(c?.gst_registered === 'Y');
   const [gstin, setGstin] = useState<string>(c?.gstin ?? '');
@@ -23,6 +25,12 @@ export function CustomerForm({ c, nextCode }: { c: C; nextCode: string | null })
   const L = ({ t, children, className = '' }: { t: string; children: React.ReactNode; className?: string }) => <label className={`block ${className}`}><span className="label">{t}</span>{children}</label>;
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-4 rounded-md bg-slate-50 p-2 text-sm" data-roles>
+        <span className="font-semibold">This party is</span>
+        <label className="flex items-center gap-1.5"><input type="checkbox" name="is_customer" value="Y" checked={isCust} onChange={(e) => setIsCust(e.target.checked)} /> a customer (we sell to them)</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" name="is_supplier" value="Y" checked={isSup} onChange={(e) => setIsSup(e.target.checked)} /> a supplier (we buy from them)</label>
+        {!isCust && !isSup && <span className="text-red-700">Tick at least one</span>}
+      </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Customer type">
         {[['INDIVIDUAL', 'Individual'], ['COMPANY', 'Company / Business']].map(([v, l]) => (
           <label key={v} className={`cursor-pointer rounded-full border px-4 py-1.5 text-sm ${type === v ? 'border-sky-600 bg-sky-50 font-semibold text-sky-800' : 'border-slate-300'}`}>
@@ -46,7 +54,7 @@ export function CustomerForm({ c, nextCode }: { c: C; nextCode: string | null })
         <L t="Active"><select name="active_flag" defaultValue={c?.active_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></L>
         {company && <L t="Trade name"><input name="trade_name" defaultValue={c?.trade_name ?? ''} className="input" placeholder="Name on the shop board" /></L>}
         {company && <L t="Contact person"><input name="contact_person" defaultValue={c?.contact_person ?? ''} className="input" /></L>}
-        <L t={company ? 'Phone' : 'Phone *'}><input name="phone" defaultValue={c?.phone ?? ''} required={!company} inputMode="tel" className="input" /></L>
+        <L t={company || !isCust ? 'Phone' : 'Phone *'}><input name="phone" defaultValue={c?.phone ?? ''} required={!company && isCust} inputMode="tel" className="input" /></L>
         <L t="Email"><input name="email" type="email" defaultValue={c?.email ?? ''} className="input" /></L>
         <L t="PAN"><input name="pan" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} maxLength={10} readOnly={!!info?.ok} className={`input font-mono uppercase ${info?.ok ? 'bg-slate-50' : ''}`} />
           {panBad && <span className="text-xs text-red-700">PAN is 10 characters, e.g. ABCDE1234F</span>}{pan && !panBad && <span className="text-xs text-slate-500">{PAN_TYPES[pan[3]]}</span>}</L>
@@ -55,6 +63,11 @@ export function CustomerForm({ c, nextCode }: { c: C; nextCode: string | null })
         <L t={company ? 'Billing address' : 'Address'} className="sm:col-span-2"><input name="address" defaultValue={c?.address ?? ''} className="input" /></L>
         <L t="City"><input name="city" defaultValue={c?.city ?? ''} className="input" /></L>
         <L t="PIN code"><input name="pincode" defaultValue={c?.pincode ?? ''} maxLength={6} inputMode="numeric" className="input" /></L>
+        {isSup && <>
+          <L t="Credit days (as supplier)"><input name="credit_days" type="number" min={0} max={365} defaultValue={c?.credit_days ?? ''} className="input" placeholder="e.g. 15" /></L>
+          <L t="Payment terms"><input name="payment_terms" defaultValue={c?.payment_terms ?? ''} className="input" placeholder="e.g. 15 days credit" /></L>
+          <L t="Bank / UPI details (to pay them)" className="sm:col-span-2"><input name="bank_details" defaultValue={c?.bank_details ?? ''} className="input" placeholder="A/c no., IFSC or UPI ID" /></L>
+        </>}
         <L t="Notes" className="sm:col-span-4"><input name="notes" defaultValue={c?.notes ?? ''} className="input" /></L>
       </div>
     </div>

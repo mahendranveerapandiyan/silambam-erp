@@ -80,16 +80,16 @@ export async function savePurchase(fd: FormData) {
     const bill = await readBill(fd.get('bill'));
     const [bu] = await sql`select 1 from business_unit where id = ${o.business_unit_id} and enterprise_id = ${u.enterpriseId}`;
     if (!bu) throw new Error('Business unit not found');
-    const [sup] = o.supplier_id ? await sql`select id, name, active_flag from supplier where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId}` : [];
+    const [sup] = o.supplier_id ? await sql`select id, name, active_flag from customer where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId} and is_supplier = 'Y'` : [];
     if (o.supplier_id && (!sup || sup.active_flag !== 'Y')) throw new Error('Choose an active supplier');
     o.supplier_name = sup?.name ?? null;
-    if (credit && !sup) throw new Error('A purchase on credit needs a supplier – choose one (or add them in Finance › Suppliers)');
+    if (credit && !sup) throw new Error('A purchase on credit needs a supplier – choose one (or tick “Also a supplier” on a customer in Finance › Customers & Suppliers)');
     // the bill / invoice date; on credit the due date is that date + the supplier's credit days
     const billDate = o.bill_date || date;
     if (billDate > todayISO()) throw new Error('The bill date cannot be in the future');
     let due: string | null = null;
     if (credit) {
-      const [sd] = await sql`select credit_days from supplier where id = ${sup.id}`;
+      const [sd] = await sql`select credit_days from customer where id = ${sup.id}`;
       due = addDays(billDate, Number(sd?.credit_days ?? 0));
     }
     const g = (k: string) => fd.getAll(k).map(String);
@@ -172,7 +172,7 @@ export async function paySupplier(fd: FormData) {
     const amount = Number(o.amount);
     if (!(amount > 0)) throw new Error('Enter the amount paid');
     if (!o.payment_mode_code) throw new Error('Choose how the supplier was paid');
-    const [sup] = await sql`select id, name from supplier where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId}`;
+    const [sup] = await sql`select id, name from customer where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId} and is_supplier = 'Y'`;
     if (!sup) throw new Error('Choose the supplier');
     const { supplierLedger } = await import('@/lib/payables');
     const led = await supplierLedger(sql, String(sup.id));

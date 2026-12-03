@@ -27,13 +27,13 @@ export default async function PurchaseReturns({ searchParams }: { searchParams: 
   const [reasons, modes] = [await lookupOptions('PURCHASE_RETURN_REASON', today), await lookupOptions('PAYMENT_MODE', today)];
   const returns = await sql`select r.*, f.reference bill, f.txn_date bought_on,
       (select string_agg(i.name || coalesce(' ' || i.size_label, '') || ' × ' || trim(to_char(l.quantity, 'FM999990.##')), ', ' order by l.id) from purchase_return_line l join item i on i.id = l.item_id where l.return_id = r.id) items,
-      (select name from supplier x where x.id = r.supplier_id) supplier
+      (select name from customer x where x.id = r.supplier_id) supplier
     from purchase_return r join finance_txn f on f.id = r.purchase_txn_id where r.enterprise_id = ${E} order by r.return_date desc, r.id desc limit 100`;
   const label = (p: Record<string, any>) => `${fmtDate(p.txn_date)} · ${p.supplier_name ?? 'No supplier'}${p.reference ? ` · bill ${p.reference}` : ''} · ${money(p.amount)} · ${p.bu}`;
   return (
     <div className="max-w-6xl">
       <PageHeader title="Purchase Returns" subtitle="Send items of a purchase back to the supplier: they leave stock, and the supplier refunds you or gives a credit note."
-        actions={<><Link href="/finance/purchase" className="btn">Inventory Purchase</Link><Link href="/finance/suppliers" className="btn">Suppliers</Link></>} />
+        actions={<><Link href="/finance/purchase" className="btn">Inventory Purchase</Link><Link href="/finance/customers?f=SUPPLIER" className="btn">Suppliers</Link></>} />
       <Flash sp={sp} />
       {write && (
         <div className="card mb-4">
