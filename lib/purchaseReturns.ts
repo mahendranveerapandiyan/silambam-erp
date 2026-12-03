@@ -2,6 +2,7 @@ import 'server-only';
 import { sql, type Tx } from './db';
 import type { SessionUser } from './auth';
 import { todayISO } from './util';
+import { assertFinanceOpen } from './financeLock';
 
 /*
  * Purchase returns: items of an inventory purchase go back to the supplier.
@@ -42,6 +43,7 @@ export async function createPurchaseReturn(u: SessionUser, p: ReturnInput) {
   if (p.settlement === 'REFUND' && !p.paymentMode) throw new Error('Choose how the supplier refunded the money');
   const lines = p.lines.filter((l) => l.qty > 0);
   if (!lines.length) throw new Error('Enter the quantity going back for at least one item');
+  await assertFinanceOpen(u, p.date);
   return sql.begin(async (tx) => {
     const [f] = await tx`select * from finance_txn where id = ${p.purchaseId} and enterprise_id = ${u.enterpriseId} and category_code = 'INVENTORY_PURCHASE' for update`;
     if (!f) throw new Error('Purchase not found');
@@ -89,6 +91,7 @@ export async function deletePurchaseReturn(u: SessionUser, id: string) {
   return sql.begin(async (tx) => {
     const [r] = await tx`select * from purchase_return where id = ${id} and enterprise_id = ${u.enterpriseId} for update`;
     if (!r) throw new Error('Return not found');
+    await assertFinanceOpen(u, r.return_date);
     if (r.refund_txn_id) await tx`delete from finance_txn where id = ${r.refund_txn_id}`;
     await tx`delete from purchase_return where id = ${id}`; // its lines and stock rows go with it
     return r.return_number as string;

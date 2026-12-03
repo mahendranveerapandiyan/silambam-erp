@@ -115,10 +115,13 @@ export const MENU: MenuGroup[] = [
     label: 'Finance',
     items: [
       { label: 'Income & Expenses', href: '/finance', priv: 'CD_FINANCE_TXN_PRV' },
+      { label: 'Cash & Day Book', href: '/finance/cash', priv: 'CD_CASH_HANDOVER_PRV' },
       { label: 'Inventory Purchase', href: '/finance/purchase', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Purchase Returns', href: '/finance/purchase-returns', priv: 'CD_FINANCE_TXN_PRV' },
+      { label: 'Supplier Payables', href: '/finance/payables', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Suppliers', href: '/finance/suppliers', priv: 'CD_SUPPLIER_PRV' },
       { label: 'Reports', href: '/finance/reports', priv: 'CD_FINANCE_REPORT_PRV' },
+      { label: 'Financial Statements', href: '/finance/statements', priv: 'CD_FINANCE_REPORT_PRV' },
     ],
   },
   {

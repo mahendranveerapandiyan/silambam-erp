@@ -1,7 +1,9 @@
 'use server';
 import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
-import { act, backOf, formObj, todayISO } from '@/lib/util';
+import { act, backOf, formObj, todayISO, addDays } from '@/lib/util';
+import { assertFinanceOpen } from '@/lib/financeLock';
+import { readBill, saveBill } from '@/lib/attachments';
 import { takeCode, codeRule } from '@/lib/structureCodes';
 import { createPurchaseReturn, deletePurchaseReturn } from '@/lib/purchaseReturns';
 
@@ -14,6 +16,7 @@ export async function saveTxn(fd: FormData) {
       await sql.begin(async (tx) => {
         const [f] = await tx`select * from finance_txn where id = ${o._delete} and enterprise_id = ${u.enterpriseId} for update`;
         if (!f) throw new Error('Entry not found');
+        await assertFinanceOpen(u, f.txn_date);
         const [ret] = await tx`select return_number from purchase_return where purchase_txn_id = ${f.id} or refund_txn_id = ${f.id} limit 1`;
         if (ret) throw new Error(f.category_code === 'PURCHASE_RETURN' ? `This refund belongs to purchase return ${ret.return_number} – delete the return in Finance › Purchase Returns instead.` : `Items of this purchase were returned (${ret.return_number}) – delete the return first.`);
         // an inventory purchase takes its stock back out – only while that stock is still there
@@ -31,9 +34,35 @@ export async function saveTxn(fd: FormData) {
     if (o.category === 'EXPENSE:INVENTORY_PURCHASE') throw new Error('Record inventory purchases with Finance › Inventory Purchase, so the items go into stock.');
     if (o.category) [o.txn_kind, o.category_code] = o.category.split(':');
     if (!o.txn_kind || !o.category_code || !o.amount) throw new Error('Type, category and amount are required');
-    await sql`insert into finance_txn ${sql({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: o.txn_date ?? todayISO(), txn_kind: o.txn_kind,
-      category_code: o.category_code, amount: Number(o.amount), payment_mode_code: o.payment_mode_code, description: o.description, reference: o.reference, created_by: u.username })}`;
-    return { msg: `The ${o.txn_kind === 'INCOME' ? 'income' : 'expense'} entry has been recorded.` };
+    const date = o.txn_date ?? todayISO();
+    if (date > todayISO()) throw new Error('The date cannot be in the future');
+    await assertFinanceOpen(u, date);
+    const amount = Number(o.amount);
+    if (!(amount > 0)) throw new Error('The amount must be more than 0');
+    const bill = await readBill(fd.get('bill'));
+    const entry = { enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id ?? null, txn_date: date, txn_kind: o.txn_kind, category_code: o.category_code, amount,
+      payment_mode_code: o.payment_mode_code, description: o.description ?? null, reference: o.reference ?? null, created_by: u.username };
+    if (o.txn_kind === 'EXPENSE') {
+      // Approval Rules › Expense: bigger expenses wait for approval before they count
+      const { submitRequest } = await import('@/lib/approvals');
+      const [cat] = await sql`select meaning from lookup_value where lookup_type = 'EXPENSE_CATEGORY' and lookup_code = ${o.category_code}`;
+      let pending = false;
+      await sql.begin(async (tx) => {
+        const sub = await submitRequest(tx, u, {
+          process: 'EXPENSE', title: `Expense ₹${amount} – ${cat?.meaning ?? o.category_code}`, summary: `${o.description ?? ''}${o.reference ? ` · ref ${o.reference}` : ''} · ${date}`,
+          refTable: 'finance_txn', payload: { entry, bill: bill ? { mime: bill.mime, name: bill.name, b64: bill.data.toString('base64') } : null },
+          facts: { AMOUNT: amount, EXPENSE_CATEGORY: o.category_code, BUSINESS_UNIT: o.business_unit_id },
+        });
+        if (!sub) { const [t] = await tx`insert into finance_txn ${tx(entry)} returning id`; await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(t.id) }); }
+        else pending = sub.status === 'PENDING';
+      });
+      return { msg: pending ? `The expense of ₹${amount} has been sent for approval – it counts in Finance once approved.` : 'The expense entry has been recorded.' };
+    }
+    await sql.begin(async (tx) => {
+      const [t] = await tx`insert into finance_txn ${tx(entry)} returning id`;
+      await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(t.id) });
+    });
+    return { msg: 'The income entry has been recorded.' };
   });
 }
 
@@ -45,12 +74,22 @@ export async function savePurchase(fd: FormData) {
     const date = o.txn_date ?? todayISO();
     if (date > todayISO()) throw new Error('The purchase date cannot be in the future');
     if (!o.business_unit_id) throw new Error('Choose the business unit that receives the stock');
-    if (!o.payment_mode_code) throw new Error('Choose how the purchase was paid');
+    const credit = o.payment_status === 'CREDIT';
+    if (!credit && !o.payment_mode_code) throw new Error('Choose how the purchase was paid');
+    await assertFinanceOpen(u, date);
+    const bill = await readBill(fd.get('bill'));
     const [bu] = await sql`select 1 from business_unit where id = ${o.business_unit_id} and enterprise_id = ${u.enterpriseId}`;
     if (!bu) throw new Error('Business unit not found');
     const [sup] = o.supplier_id ? await sql`select id, name, active_flag from supplier where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId}` : [];
     if (o.supplier_id && (!sup || sup.active_flag !== 'Y')) throw new Error('Choose an active supplier');
     o.supplier_name = sup?.name ?? null;
+    if (credit && !sup) throw new Error('A purchase on credit needs a supplier – choose one (or add them in Finance › Suppliers)');
+    let due: string | null = null;
+    if (credit) {
+      const [sd] = await sql`select credit_days from supplier where id = ${sup.id}`;
+      due = o.due_date || addDays(date, Number(sd?.credit_days ?? 0));
+      if (due < date) throw new Error('The due date cannot be before the purchase date');
+    }
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price')];
     const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
@@ -82,12 +121,14 @@ export async function savePurchase(fd: FormData) {
         ids.push({ id, l });
       }
       const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
-        amount: total, payment_mode_code: o.payment_mode_code, description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;
+        amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due,
+        description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;
+      await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(f.id) });
       for (const { id, l } of ids)
         await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'RECEIPT', quantity: l.qty, unit_price: l.cost,
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;
     });
-    return { msg: `Purchase of ₹${total} recorded as an expense and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
+    return { msg: `Purchase of ₹${total} recorded as an expense${credit ? ` on credit (due ${due})` : ''} and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
   });
 }
 
@@ -106,5 +147,57 @@ export async function removePurchaseReturn(id: string, fd: FormData) {
   await act(backOf(fd, '/finance/purchase-returns'), async () => {
     const n = await deletePurchaseReturn(u, id);
     return { msg: `Purchase return ${n} has been deleted – its items are back in stock.` };
+  });
+}
+
+// ------------------------------------------------------------ supplier payments (payables)
+export async function paySupplier(fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
+  const o = formObj(fd);
+  await act(backOf(fd, `/finance/payables?supplier=${o.supplier_id ?? ''}`), async () => {
+    const date = o.payment_date ?? todayISO();
+    if (date > todayISO()) throw new Error('The payment date cannot be in the future');
+    await assertFinanceOpen(u, date);
+    const amount = Number(o.amount);
+    if (!(amount > 0)) throw new Error('Enter the amount paid');
+    if (!o.payment_mode_code) throw new Error('Choose how the supplier was paid');
+    const [sup] = await sql`select id, name from supplier where id = ${o.supplier_id} and enterprise_id = ${u.enterpriseId}`;
+    if (!sup) throw new Error('Choose the supplier');
+    const { supplierLedger } = await import('@/lib/payables');
+    const led = await supplierLedger(sql, String(sup.id));
+    if (amount > led.outstanding + 0.001) throw new Error(`Only ${led.outstanding.toFixed(2)} is owed to ${sup.name}${led.creditAvailable ? ` (they owe you ${led.creditAvailable.toFixed(2)} in credit)` : ''}.`);
+    const bill = await readBill(fd.get('bill'));
+    await sql.begin(async (tx) => {
+      const [p] = await tx`insert into supplier_payment ${tx({ enterprise_id: u.enterpriseId, supplier_id: sup.id, business_unit_id: o.business_unit_id ?? null, payment_date: date, amount,
+        payment_mode_code: o.payment_mode_code, reference: o.reference ?? null, remarks: o.remarks ?? null, created_by: u.username })} returning id`;
+      await saveBill(tx, u.enterpriseId, u.username, bill, { supplierPaymentId: String(p.id) });
+    });
+    return { msg: `Payment of ₹${amount} to ${sup.name} recorded. ${led.outstanding - amount > 0.001 ? `₹${(led.outstanding - amount).toFixed(2)} is still owed.` : 'Nothing more is owed.'}` };
+  });
+}
+
+export async function deleteSupplierPayment(id: string, fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
+  await act(backOf(fd, '/finance/payables'), async () => {
+    const [p] = await sql`select * from supplier_payment where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!p) throw new Error('Payment not found');
+    await assertFinanceOpen(u, p.payment_date);
+    await sql`delete from supplier_payment where id = ${id}`;
+    return { msg: 'The supplier payment has been deleted – the bills it paid are open again.' };
+  });
+}
+
+/** Finance › Month lock: nothing on or before the end of the chosen month can change (administrators excepted). */
+export async function setFinanceLock(fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_LOCK_PRV', 'WRITE');
+  await act(backOf(fd, '/finance'), async () => {
+    const o = formObj(fd);
+    if (o.unlock) { await sql`update enterprise set finance_locked_until = null where id = ${u.enterpriseId}`; return { msg: 'The finance lock has been removed.' }; }
+    if (!o.lock_month || !/^\d{4}-\d{2}$/.test(o.lock_month)) throw new Error('Choose the month to lock');
+    const { monthEndISO } = await import('@/lib/util');
+    const until = monthEndISO(`${o.lock_month}-01`);
+    if (until > todayISO()) throw new Error('Only finished months can be locked');
+    await sql`update enterprise set finance_locked_until = ${until} where id = ${u.enterpriseId}`;
+    return { msg: `Finance is locked up to ${until}.` };
   });
 }

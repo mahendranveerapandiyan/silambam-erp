@@ -19,7 +19,9 @@ export async function saveSupplier(id: string | null, fd: FormData) {
     if (o.phone && !/^[0-9+\-\s]{7,15}$/.test(o.phone)) throw new Error('Enter a valid phone number');
     const [dup] = await sql`select code from supplier where enterprise_id = ${u.enterpriseId} and lower(name) = lower(${name}) ${id ? sql`and id <> ${id}` : sql``}`;
     if (dup) throw new Error(`A supplier named ${name} already exists (${dup.code})`);
-    const v = { name, contact_person: o.contact_person, phone: o.phone, email: o.email, gstin, address: o.address, city: o.city, payment_terms: o.payment_terms,
+    const creditDays = o.credit_days ? Number(o.credit_days) : null;
+    if (creditDays !== null && !(Number.isInteger(creditDays) && creditDays >= 0 && creditDays <= 365)) throw new Error('Credit days must be a whole number from 0 to 365');
+    const v = { name, credit_days: creditDays, contact_person: o.contact_person, phone: o.phone, email: o.email, gstin, address: o.address, city: o.city, payment_terms: o.payment_terms,
       bank_details: o.bank_details, notes: o.notes, active_flag: o.active_flag === 'N' ? 'N' : 'Y', last_updated_by: u.username, last_update_date: new Date() };
     let code = o.code?.toUpperCase() ?? '';
     if (id) await sql`update supplier set ${sql(v)} where id = ${id} and enterprise_id = ${u.enterpriseId}`;

@@ -695,5 +695,23 @@
    "ACCOUNTANT": "W"
   },
   "seq": 720
+ },
+ {
+  "code": "CD_CASH_HANDOVER_PRV",
+  "name": "My Cash & Handover",
+  "module": "Finance",
+  "defaults": {
+   "INCHARGE": "W",
+   "STAFF": "W",
+   "ACCOUNTANT": "W"
+  },
+  "seq": 730
+ },
+ {
+  "code": "CD_FINANCE_LOCK_PRV",
+  "name": "Lock Finance Months",
+  "module": "Finance",
+  "defaults": {},
+  "seq": 740
  }
 ]

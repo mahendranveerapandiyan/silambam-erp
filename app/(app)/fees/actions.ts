@@ -6,6 +6,7 @@ import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/a
 import { getAsOf } from '@/lib/asof';
 import { act, backOf, formObj, fileToBytes, todayISO } from '@/lib/util';
 import { assertStudentAccess } from '@/lib/scope';
+import { assertFinanceOpen } from '@/lib/financeLock';
 import { generateStudentFees, recordPayment, addDemand, clearStudentFeeAmounts } from '@/lib/fees';
 import { submitRequest } from '@/lib/approvals';
 import { feeExceptionFacts } from '@/lib/approvalFacts';
@@ -288,6 +289,7 @@ export async function demandAction(demandId: string, fd: FormData) {
       case 'PAY_PARTIAL': {
         const pay = o.op === 'PAY_FULL' ? Number(d.balance_amount) : amt;
         if (!(pay > 0)) throw new Error('Enter the amount received');
+        await assertFinanceOpen(u, o.payment_date ?? todayISO());
         if (o.op === 'PAY_PARTIAL' && pay >= Number(d.balance_amount)) throw new Error('Partial amount must be less than the balance; use "Mark Paid" instead');
         let receipt = '';
         await sql.begin(async (tx) => {
@@ -344,6 +346,7 @@ export async function bulkPayment(personId: string, fd: FormData) {
     const ids = fd.getAll('demand').map(String).filter(Boolean);
     const amount = Number(o.amount);
     if (!(amount > 0)) throw new Error('Enter the amount received');
+    await assertFinanceOpen(u, o.payment_date ?? todayISO());
     let receipt = '';
     await sql.begin(async (tx) => {
       receipt = (await recordPayment(tx, { enterpriseId: u.enterpriseId, personId, amount, date: o.payment_date ?? todayISO(), mode: o.payment_mode_code ?? 'CASH', reference: o.reference, remarks: o.remarks, demandIds: ids.length ? ids : undefined, by: u.username })).receipt;
@@ -366,6 +369,9 @@ export async function addCharge(personId: string, fd: FormData) {
 export async function cancelPayment(paymentId: string, fd: FormData) {
   const u = await requirePriv('CD_FEE_CANCEL_PRV', 'WRITE');
   await act(backOf(fd), async () => {
+    const [pd] = await sql`select payment_date from fee_payment where id = ${paymentId} and enterprise_id = ${u.enterpriseId}`;
+    if (!pd) throw new Error('Receipt not found');
+    await assertFinanceOpen(u, pd.payment_date);
     await sql`update fee_payment set status_code = 'CANCELLED', remarks = coalesce(remarks || ' · ', '') || ${'Cancelled by ' + u.username} where id = ${paymentId}`;
     return { msg: 'The receipt has been cancelled; its amounts are outstanding again.' };
   });
@@ -380,13 +386,14 @@ export async function deletePayment(paymentId: string, fd: FormData) {
   const u = await requireUser();
   if (!can(u, 'CD_FEE_CANCEL_PRV', 'WRITE') && !can(u, 'CD_FEE_COLLECT_PRV', 'WRITE')) redirect('/forbidden');
   await act(backOf(fd), async () => {
-    const [p] = await sql`select fp.receipt_number, fp.amount, fp.person_id, fp.collected_by, fp.created_by, a.assignment_number from fee_payment fp
+    const [p] = await sql`select fp.payment_date, fp.receipt_number, fp.amount, fp.person_id, fp.collected_by, fp.created_by, a.assignment_number from fee_payment fp
       left join assignment a on a.person_id = fp.person_id and a.assignment_type = 'STUDENT'
       where fp.id = ${paymentId} and fp.enterprise_id = ${u.enterpriseId}`;
     if (!p) throw new Error('Receipt not found');
     const mine = [p.collected_by, p.created_by].some((x) => x && String(x).toLowerCase() === u.username.toLowerCase());
     if (!can(u, 'CD_FEE_CANCEL_PRV', 'WRITE') && !mine) throw new Error(`Receipt ${p.receipt_number} was recorded by ${p.collected_by ?? p.created_by}. You can delete only the receipts you recorded – ask an administrator for this one.`);
     await assertStudentAccess(u, p.person_id, await getAsOf());
+    await assertFinanceOpen(u, p.payment_date);
     await sql`delete from fee_payment where id = ${paymentId}`; // its allocations go with it
     return { msg: `Receipt ${p.receipt_number} (${Number(p.amount).toFixed(2)}) for ${p.assignment_number ?? 'the student'} has been deleted. The amounts are outstanding again.` };
   });

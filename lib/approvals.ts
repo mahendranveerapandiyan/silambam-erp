@@ -17,7 +17,7 @@ import { HANDLERS } from './approvalHandlers';
  *  transaction, so a failure leaves the request pending with the error shown.
  */
 
-export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION' | 'ITEM_PURCHASE' | 'ITEM_PASS' | 'ITEM_PASS_EXTEND';
+export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION' | 'ITEM_PURCHASE' | 'ITEM_PASS' | 'ITEM_PASS_EXTEND' | 'EXPENSE';
 
 /** Processes that always need approval (a default Administrator step is used when no rule is active). */
 const ALWAYS: string[] = ['STUDENT_ADMISSION', 'FEE_EXCEPTION', 'ITEM_PURCHASE', 'ITEM_PASS', 'ITEM_PASS_EXTEND'];
@@ -321,7 +321,7 @@ const SRC: Record<string, AttrSource | ((process: string) => AttrSource)> = {
   FEE_TYPE: { lookup: 'FEE_TYPE' }, EXCEPTION_REASON: { lookup: 'EXEMPTION_REASON' }, FEE_FREQUENCY: { lookup: 'FEE_FREQUENCY' },
   EMPLOYMENT_TYPE: { lookup: 'EMPLOYMENT_TYPE' }, EMPLOYMENT_CATEGORY: { lookup: 'EMPLOYMENT_CATEGORY' }, PAYROLL_STATUS: { lookup: 'PAYROLL_STATUS' },
   ACTION_REASON: { lookup: 'ACTION_REASON' }, GENDER: { lookup: 'GENDER' }, NATIONALITY: { lookup: 'NATIONALITY' }, RELIGION: { lookup: 'RELIGION' },
-  MOTHER_TONGUE: { lookup: 'MOTHER_TONGUE' }, ACTOR_ROLE: { lookup: 'ROLE' }, CHANGE_AREA: { lookup: 'STUDENT_CHANGE_AREA' },
+  MOTHER_TONGUE: { lookup: 'MOTHER_TONGUE' }, ACTOR_ROLE: { lookup: 'ROLE' }, EXPENSE_CATEGORY: { lookup: 'EXPENSE_CATEGORY' }, CHANGE_AREA: { lookup: 'STUDENT_CHANGE_AREA' },
   AMOUNT: { numeric: true }, FEE_LINE_AMOUNT: { numeric: true }, EXCEPTION_PERCENT: { numeric: true }, FEE_AMOUNT: { numeric: true }, AGE: { numeric: true },
   ACADEMIC_YEAR: { years: true },
   LEGAL_EMPLOYER: { entity: 'legal-employers', table: 'legal_employer' }, BUSINESS_UNIT: { entity: 'business-units', table: 'business_unit' },

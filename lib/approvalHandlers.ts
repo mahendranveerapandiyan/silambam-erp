@@ -69,7 +69,20 @@ const extendHandler: Handler = {
   link: (req) => { const rid = req.result_ref ?? (req.payload as { requestId?: string } | null)?.requestId; return rid ? `/item-requests/${rid}` : null; },
 };
 
+/** Expense approval: the entry is written to Finance only when approved. */
+const expenseHandler: Handler = {
+  async onApprove(tx, req) {
+    const p = req.payload as { entry: Record<string, any>; bill: { mime: string; name: string | null; b64: string } | null };
+    const [t] = await tx`insert into finance_txn ${tx(p.entry)} returning id`;
+    if (p.bill) await tx`insert into finance_attachment (enterprise_id, finance_txn_id, file_name, mime, data, created_by)
+      values (${p.entry.enterprise_id}, ${t.id}, ${p.bill.name}, ${p.bill.mime}, ${Buffer.from(p.bill.b64, 'base64')}, ${p.entry.created_by})`;
+    return { resultRef: String(t.id), message: `Expense of ₹${p.entry.amount} recorded in Finance` };
+  },
+  link: (req) => (req.status_code === 'APPROVED' ? `/finance?month=${String((req.payload as { entry: { txn_date: string } }).entry.txn_date).slice(0, 7)}` : null),
+};
+
 export const HANDLERS: Record<string, Handler> = {
+  EXPENSE: expenseHandler,
   ITEM_PASS_EXTEND: extendHandler,
   ITEM_PURCHASE: itemHandler,
   ITEM_PASS: itemHandler,

@@ -14,12 +14,12 @@ async function read(f: FormDataEntryValue | null) {
  * Person photos: whatever size is uploaded, store a JPEG of at most 480 px
  * on the longest side and about 100 KB (quality is reduced step by step).
  */
-export async function photoToJpeg(f: FormDataEntryValue | null, maxBytes = 100_000) {
+export async function photoToJpeg(f: FormDataEntryValue | null, maxBytes = 100_000, maxSide = 480) {
   const buf = await read(f);
   if (!buf) return null;
   let img;
   try {
-    img = sharp(buf, { failOn: 'none' }).rotate().resize(480, 480, { fit: 'inside', withoutEnlargement: true });
+    img = sharp(buf, { failOn: 'none' }).rotate().resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true });
   } catch {
     throw new Error('This image format is not supported – please use JPG or PNG');
   }

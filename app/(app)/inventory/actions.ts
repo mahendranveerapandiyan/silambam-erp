@@ -7,6 +7,7 @@ import { assertStudentAccess } from '@/lib/scope';
 import { academicYearOn } from '@/lib/people';
 import { codeRule, takeCode } from '@/lib/structureCodes';
 import { alertLowStock, stockBefore } from '@/lib/itemRequests';
+import { assertFinanceOpen } from '@/lib/financeLock';
 
 export async function saveItem(id: string | null, fd: FormData) {
   const u = await requirePriv('CD_INVENTORY_ITEM_PRV', 'WRITE');
@@ -112,6 +113,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
     const o = formObj(fd);
     const date = o.txn_date ?? todayISO();
     if (!o.payment_mode_code) throw new Error('Choose how the buyer paid');
+    await assertFinanceOpen(u, date);
     let personId: string | null = null;
     let buId = o.business_unit_id;
     let who = o.buyer_name ?? '';
