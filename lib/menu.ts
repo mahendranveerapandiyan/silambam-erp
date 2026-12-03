@@ -120,6 +120,7 @@ export const MENU: MenuGroup[] = [
       { label: 'Purchase Returns', href: '/finance/purchase-returns', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Supplier Payables', href: '/finance/payables', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Suppliers', href: '/finance/suppliers', priv: 'CD_SUPPLIER_PRV' },
+      { label: 'Customers', href: '/finance/customers', priv: 'CD_CUSTOMER_PRV' },
       { label: 'Reports', href: '/finance/reports', priv: 'CD_FINANCE_REPORT_PRV' },
       { label: 'Financial Statements', href: '/finance/statements', priv: 'CD_FINANCE_REPORT_PRV' },
     ],

@@ -21,6 +21,8 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
     .map((x) => ({ value: x.assignment_number as string, label: (x.full_name || x.assignment_number) as string, code: x.assignment_number as string }));
   const staff = [...new Map((await activeStaffPeriods(u.enterpriseId)).filter((x) => today >= x.start_date && today <= x.end_date)
     .map((x) => [x.assignment_number, { value: x.assignment_number as string, label: (x.full_name || x.assignment_number) as string, code: x.assignment_number as string }])).values()];
+  const customers = (await sql`select id, code, name, phone, gstin from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' order by name`)
+    .map((c) => ({ value: String(c.id), label: `${c.name}${c.phone ? ` · ${c.phone}` : ''}${c.gstin ? ` · GSTIN ${c.gstin}` : ''}`, code: c.code as string }));
   const [buyerTypes, bus, modes] = [await lookupOptions('SALE_BUYER_TYPE', today), await refOptions('business-units', u.enterpriseId, today), await lookupOptions('PAYMENT_MODE', today)];
   return (
     <div className="max-w-4xl">
@@ -40,8 +42,12 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
           <Field label="Staff Member *" className="sm:col-span-2"><Select name="staff_number" options={staff} required empty="— Choose staff —" /></Field>
         </div>
         <div data-show-for-buyer_type="OTHER" className="grid gap-3 sm:grid-cols-3">
-          <Field label="Buyer Name *"><input name="buyer_name" required className="input" /></Field>
-          <Field label="Phone"><input name="buyer_phone" className="input" /></Field>
+          <Field label="Customer" className="sm:col-span-3" help="A saved customer (Finance › Customers) – or leave empty and type a walk-in buyer below"><Select name="customer_id" options={customers} value={s(sp.customer)} empty="— Walk-in buyer —" /></Field>
+        </div>
+        <div data-show-for-buyer_type="OTHER" className="grid gap-3 sm:grid-cols-3" data-walkin>
+          <Field label="Buyer Name (walk-in)"><input name="buyer_name" className="input" /></Field>
+          <Field label="Phone"><input name="buyer_phone" className="input" inputMode="tel" /></Field>
+          <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" name="save_customer" value="Y" /> Save as a customer</label>
         </div>
         <div data-show-for-buyer_type="STAFF,OTHER" className="grid gap-3 sm:grid-cols-3">
           <Field label="Business Unit" help="Where the stock is taken from. Staff: empty = their own business unit."><Select name="business_unit_id" options={bus} empty="— Staff member's business unit —" /></Field>

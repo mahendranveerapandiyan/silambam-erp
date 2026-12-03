@@ -4,7 +4,7 @@ import { requirePriv } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { codeRule, takeCode } from '@/lib/structureCodes';
 
-const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+import { parseGstin } from '@/lib/gst';
 
 export async function saveSupplier(id: string | null, fd: FormData) {
   const u = await requirePriv('CD_SUPPLIER_PRV', 'WRITE');
@@ -13,8 +13,8 @@ export async function saveSupplier(id: string | null, fd: FormData) {
     if (fd.get('_del') && id) return deleteSupplier(u.enterpriseId, id);
     const name = o.name?.trim();
     if (!name) throw new Error('Supplier name is required');
-    const gstin = o.gstin ? o.gstin.toUpperCase().replace(/\s/g, '') : null;
-    if (gstin && !GSTIN.test(gstin)) throw new Error('GSTIN should be 15 characters, e.g. 33ABCDE1234F1Z5');
+    let gstin = o.gstin ? o.gstin.toUpperCase().replace(/\s/g, '') : null;
+    if (gstin) { const g = parseGstin(gstin); if (!g.ok) throw new Error(`GSTIN: ${g.error}`); gstin = g.gstin; }
     if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error('Enter a valid email');
     if (o.phone && !/^[0-9+\-\s]{7,15}$/.test(o.phone)) throw new Error('Enter a valid phone number');
     const [dup] = await sql`select code from supplier where enterprise_id = ${u.enterpriseId} and lower(name) = lower(${name}) ${id ? sql`and id <> ${id}` : sql``}`;

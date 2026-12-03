@@ -713,5 +713,15 @@
   "module": "Finance",
   "defaults": {},
   "seq": 740
+ },
+ {
+  "code": "CD_CUSTOMER_PRV",
+  "name": "Customers",
+  "module": "Finance",
+  "defaults": {
+   "ACCOUNTANT": "W",
+   "INCHARGE": "R"
+  },
+  "seq": 725
  }
 ]

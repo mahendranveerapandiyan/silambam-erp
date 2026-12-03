@@ -117,6 +117,19 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
     let personId: string | null = null;
     let buId = o.business_unit_id;
     let who = o.buyer_name ?? '';
+    let customerId: string | null = null, newCustomer = false;
+    if (buyer === 'OTHER' && o.customer_id) {
+      const [c] = await sql`select id, name, phone, active_flag from customer where id = ${o.customer_id} and enterprise_id = ${u.enterpriseId}`;
+      if (!c || c.active_flag !== 'Y') throw new Error('Choose an active customer');
+      customerId = String(c.id); who = c.name; o.buyer_phone = c.phone;
+    }
+    if (buyer === 'OTHER' && !customerId && o.save_customer === 'Y') {
+      // a walk-in buyer saved as an individual customer (B2C)
+      if (!who.trim() || !o.buyer_phone) throw new Error('To save the buyer as a customer, enter the name and phone');
+      const [dp] = await sql`select id from customer where enterprise_id = ${u.enterpriseId} and phone = ${o.buyer_phone}`;
+      if (dp) customerId = String(dp.id);
+      else newCustomer = true; // created with the sale, in the same transaction
+    }
     if (buyer === 'STAFF') {
       if (!o.staff_number) throw new Error('Choose the staff member');
       const [sf] = await sql`select a.person_id, af.business_unit_id, a.assignment_number,
@@ -134,6 +147,12 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
     let total = 0;
     const desc: string[] = [];
     await sql.begin(async (tx) => {
+      if (newCustomer) {
+        const [e] = await tx`select coalesce(gst_state_code, '33') st from enterprise where id = ${u.enterpriseId}`;
+        const code = (await takeCode(tx, u.enterpriseId, 'customers')) ?? `CUS-${Date.now().toString(36).toUpperCase()}`;
+        const [c] = await tx`insert into customer ${tx({ enterprise_id: u.enterpriseId, code, customer_type: 'INDIVIDUAL', name: who.trim(), phone: o.buyer_phone, state_code: e.st, created_by: u.username, last_updated_by: u.username })} returning id`;
+        customerId = String(c.id);
+      }
       const before = await stockBefore(tx, String(buId), [...new Set(lines.map((l) => String(l.item)))]);
       const ids: string[] = [];
       for (const l of lines) {
@@ -144,7 +163,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
         const [s] = await tx`select coalesce(sum(quantity),0) q from stock_txn where item_id = ${l.item} and business_unit_id = ${buId}`;
         if (Number(s.q) < l.qty) throw new Error(`${label}: only ${s.q} in stock at this business unit`);
         const [t] = await tx`insert into stock_txn ${tx({ item_id: l.item, business_unit_id: buId, txn_date: date, txn_type_code: 'SALE', quantity: -l.qty,
-          unit_price: it.unit_price, person_id: personId, buyer_type: buyer, buyer_name: buyer === 'OTHER' ? who.trim() : null, buyer_phone: buyer === 'OTHER' ? o.buyer_phone : null,
+          unit_price: it.unit_price, person_id: personId, buyer_type: buyer, buyer_name: buyer === 'OTHER' ? who.trim() : null, buyer_phone: buyer === 'OTHER' ? o.buyer_phone : null, customer_id: customerId,
           reference: o.reference, created_by: u.username })} returning id`;
         ids.push(String(t.id));
         total += Number(it.unit_price) * l.qty;
@@ -152,7 +171,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
       }
       // paid at once: recorded as income
       const [fin] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: buId, txn_date: date, txn_kind: 'INCOME', category_code: 'INVENTORY_SALE',
-        amount: total, payment_mode_code: o.payment_mode_code, description: `Sale to ${buyer === 'STAFF' ? 'staff' : ''} ${who.trim()}: ${desc.join(', ')}`.replace('  ', ' '),
+        amount: total, payment_mode_code: o.payment_mode_code, customer_id: customerId, description: `Sale to ${buyer === 'STAFF' ? 'staff' : ''} ${who.trim()}: ${desc.join(', ')}`.replace('  ', ' '),
         reference: o.reference, created_by: u.username })} returning id`;
       await tx`update stock_txn set finance_txn_id = ${fin.id} where id in ${tx(ids)}`;
       await alertLowStock(tx, u.enterpriseId, String(buId), before, u.displayName);

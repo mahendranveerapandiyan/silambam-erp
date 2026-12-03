@@ -78,7 +78,7 @@ export default async function Suppliers({ searchParams }: { searchParams: SP }) 
             <Field label="Contact Person"><input name="contact_person" defaultValue={e?.contact_person ?? ''} className="input" /></Field>
             <Field label="Phone"><input name="phone" defaultValue={e?.phone ?? ''} className="input" inputMode="tel" /></Field>
             <Field label="Email"><input name="email" type="email" defaultValue={e?.email ?? ''} className="input" /></Field>
-            <Field label="GSTIN"><input name="gstin" defaultValue={e?.gstin ?? ''} maxLength={15} className="input uppercase" placeholder="33ABCDE1234F1Z5" /></Field>
+            <Field label="GSTIN"><input name="gstin" defaultValue={e?.gstin ?? ''} maxLength={15} className="input uppercase" placeholder="15 characters" /></Field>
             <Field label="Address" className="sm:col-span-2"><input name="address" defaultValue={e?.address ?? ''} className="input" /></Field>
             <Field label="City"><input name="city" defaultValue={e?.city ?? ''} className="input" /></Field>
             <Field label="Credit Days" help="Bills on credit are due this many days after purchase"><input name="credit_days" type="number" min={0} max={365} defaultValue={e?.credit_days ?? ''} className="input" /></Field>

@@ -298,6 +298,9 @@ try {
   await sql`insert into structure_code_rule (enterprise_id, entity_key, method_code, prefix, separator, digits, start_no, last_updated_by)
     select e.id, 'suppliers', 'AUTO', 'SUP', '-', 3, 1, 'SEED' from enterprise e
     where not exists (select 1 from structure_code_rule r where r.enterprise_id = e.id and r.entity_key = 'suppliers')`;
+  await sql`insert into structure_code_rule (enterprise_id, entity_key, method_code, prefix, separator, digits, start_no, last_updated_by)
+    select e.id, 'customers', 'AUTO', 'CUS', '-', 4, 1, 'SEED' from enterprise e
+    where not exists (select 1 from structure_code_rule r where r.enterprise_id = e.id and r.entity_key = 'customers')`;
   console.log(DEMO ? 'Seeded base configuration + demo data.' : 'Seeded base configuration.');
   console.log('Login: admin / admin123' + (DEMO ? '   |   incharge1 / pass123   |   parent1 / pass123' : ''));
 } catch (e) {
