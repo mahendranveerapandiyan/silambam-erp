@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, todayISO } from '@/lib/util';
 import { takeCode, codeRule } from '@/lib/structureCodes';
+import { createPurchaseReturn, deletePurchaseReturn } from '@/lib/purchaseReturns';
 
 export async function saveTxn(fd: FormData) {
   const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
@@ -13,6 +14,8 @@ export async function saveTxn(fd: FormData) {
       await sql.begin(async (tx) => {
         const [f] = await tx`select * from finance_txn where id = ${o._delete} and enterprise_id = ${u.enterpriseId} for update`;
         if (!f) throw new Error('Entry not found');
+        const [ret] = await tx`select return_number from purchase_return where purchase_txn_id = ${f.id} or refund_txn_id = ${f.id} limit 1`;
+        if (ret) throw new Error(f.category_code === 'PURCHASE_RETURN' ? `This refund belongs to purchase return ${ret.return_number} – delete the return in Finance › Purchase Returns instead.` : `Items of this purchase were returned (${ret.return_number}) – delete the return first.`);
         // an inventory purchase takes its stock back out – only while that stock is still there
         const recs = await tx`select t.id, t.item_id, t.business_unit_id, t.quantity, i.name from stock_txn t join item i on i.id = t.item_id where t.finance_txn_id = ${f.id} and t.txn_type_code = 'RECEIPT'`;
         for (const r of recs) {
@@ -85,5 +88,23 @@ export async function savePurchase(fd: FormData) {
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;
     });
     return { msg: `Purchase of ₹${total} recorded as an expense and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
+  });
+}
+
+export async function savePurchaseReturn(purchaseId: string, fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
+  await act(backOf(fd, `/finance/purchase-returns?purchase=${purchaseId}`), async () => {
+    const o = formObj(fd);
+    const lines = fd.getAll('r_item').map(String).map((itemId, i) => ({ itemId, qty: Number(fd.getAll('r_qty')[i] || 0), cost: Number(fd.getAll('r_cost')[i] || 0) }));
+    const r = await createPurchaseReturn(u, { purchaseId, date: o.return_date ?? todayISO(), reason: o.reason_code ?? '', remarks: o.remarks, settlement: o.settlement_code === 'CREDIT' ? 'CREDIT' : 'REFUND', paymentMode: o.payment_mode_code, lines });
+    return { to: '/finance/purchase-returns', msg: `Purchase return ${r.number} of ₹${r.amount} recorded – the items are out of stock${r.settlement === 'REFUND' ? ' and the refund is income in Finance' : ` and ₹${r.amount} is credit with ${r.supplier ?? 'the supplier'}`}.` };
+  });
+}
+
+export async function removePurchaseReturn(id: string, fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
+  await act(backOf(fd, '/finance/purchase-returns'), async () => {
+    const n = await deletePurchaseReturn(u, id);
+    return { msg: `Purchase return ${n} has been deleted – its items are back in stock.` };
   });
 }

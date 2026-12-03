@@ -116,6 +116,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { label: 'Income & Expenses', href: '/finance', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Inventory Purchase', href: '/finance/purchase', priv: 'CD_FINANCE_TXN_PRV' },
+      { label: 'Purchase Returns', href: '/finance/purchase-returns', priv: 'CD_FINANCE_TXN_PRV' },
       { label: 'Suppliers', href: '/finance/suppliers', priv: 'CD_SUPPLIER_PRV' },
       { label: 'Reports', href: '/finance/reports', priv: 'CD_FINANCE_REPORT_PRV' },
     ],
