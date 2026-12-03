@@ -4,6 +4,9 @@ import { sql } from '@/lib/db';
 import { fmtDate, money } from '@/lib/util';
 import { previewCode } from '@/lib/structureCodes';
 import { GST_STATES } from '@/lib/gst';
+import { termsLabel } from '@/lib/paymentTerms';
+import { lookupOptions } from '@/lib/lookups';
+import { todayISO } from '@/lib/util';
 import { PageHeader, Flash, Back, Badge, Empty, type SP, s } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { CustomerForm } from '@/components/CustomerForm';
@@ -34,6 +37,9 @@ export default async function Customers({ searchParams }: { searchParams: SP }) 
     ) h order by d desc limit 80` : [];
   const pays = view ? await sql`select id, amount from supplier_payment where supplier_id = ${view.id}` : [];
   const next = e ? null : await previewCode(u.enterpriseId, 'customers');
+  const [currencies, languages, titles, countries] = await Promise.all(['CURRENCY', 'LANGUAGE', 'TITLE', 'COUNTRY'].map((t) => lookupOptions(t, todayISO())));
+  const contacts = e ? (await sql`select * from customer_contact where customer_id = ${e.id} order by seq, id`).map((c) => ({ ...(c as Record<string, any>), k: Number(c.id) })) : [];
+  const documents = e ? (await sql`select id, file_name from customer_document where customer_id = ${e.id} order by id`).map((d) => ({ id: String(d.id), file_name: d.file_name as string | null })) : [];
   const back = '/finance/customers';
   const chip = (k: string | null, l: string) => <Link href={`${back}?${new URLSearchParams({ ...(q ? { q } : {}), ...(k ? { f: k } : {}) })}`} className={`rounded-full border px-3 py-1 text-sm ${(f ?? null) === k ? 'border-sky-600 bg-sky-50 font-semibold text-sky-800' : 'border-slate-300'}`}>{l}</Link>;
   return (
@@ -43,7 +49,7 @@ export default async function Customers({ searchParams }: { searchParams: SP }) 
       <Flash sp={sp} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <form className="flex gap-2"><input name="q" defaultValue={q ?? ''} placeholder="Search name, phone, GSTIN, city" className="input w-72" />{f && <input type="hidden" name="f" value={f} />}<button className="btn">Search</button></form>
-        {chip(null, 'All')}{chip('CUSTOMER', 'Customers')}{chip('SUPPLIER', 'Suppliers')}{chip('INDIVIDUAL', 'Individuals')}{chip('COMPANY', 'Companies')}{chip('B2B', 'GST registered (B2B)')}{chip('B2C', 'Unregistered (B2C)')}
+        {chip(null, 'All')}{chip('CUSTOMER', 'Customers')}{chip('SUPPLIER', 'Suppliers')}{chip('INDIVIDUAL', 'Individuals')}{chip('COMPANY', 'Businesses')}{chip('B2B', 'GST registered')}{chip('B2C', 'Unregistered')}
       </div>
       <div className="card mb-4 overflow-x-auto">
         <table className="tbl">
@@ -51,10 +57,11 @@ export default async function Customers({ searchParams }: { searchParams: SP }) 
           <tbody>{rows.map((r) => (
             <tr key={r.id} className={r.active_flag === 'N' ? 'opacity-50' : ''}>
               <td className="font-mono text-xs">{r.code}</td>
-              <td className="font-medium">{r.name}{r.trade_name && <div className="text-xs text-slate-500">trading as {r.trade_name}</div>}
-                <div className="mt-0.5 flex gap-1">{r.is_customer === 'Y' && <Badge color="blue">Customer</Badge>}{r.is_supplier === 'Y' && <Badge color="amber">Supplier{r.credit_days ? ` · ${r.credit_days}d credit` : ''}</Badge>}</div>{r.active_flag === 'N' && <> <Badge>Inactive</Badge></>}</td>
-              <td>{r.customer_type === 'COMPANY' ? <Badge color="blue">Company</Badge> : <Badge>Individual</Badge>}{r.constitution && <div className="text-xs text-slate-500">{r.constitution}</div>}</td>
-              <td>{r.gst_registered === 'Y' ? <><Badge color="green">B2B</Badge><div className="font-mono text-xs">{r.gstin}</div></> : <Badge color="gray">B2C</Badge>}</td>
+              <td className="font-medium">{r.name}{r.company_name && r.company_name !== r.name && <div className="text-xs text-slate-500">{r.company_name}</div>}
+                <div className="mt-0.5 flex gap-1">{r.is_customer === 'Y' && <Badge color="blue">Customer</Badge>}{r.is_supplier === 'Y' && <Badge color="amber">Supplier</Badge>}</div>{r.active_flag === 'N' && <> <Badge>Inactive</Badge></>}</td>
+              <td>{r.customer_type === 'COMPANY' ? <Badge color="blue">Business</Badge> : <Badge>Individual</Badge>}{r.constitution && <div className="text-xs text-slate-500">{r.constitution}</div>}</td>
+              <td>{r.gst_treatment === 'REGISTERED' ? <><Badge color="green">Registered</Badge><div className="font-mono text-xs">{r.gstin}</div></> : r.gst_treatment === 'OVERSEAS' ? <Badge color="purple">Overseas</Badge> : <Badge color="gray">Unregistered</Badge>}
+                {r.tax_preference === 'EXEMPT' && <div><Badge color="amber">Tax exempt</Badge></div>}<div className="text-xs text-slate-500">{termsLabel(r.payment_terms_code, r.credit_days)}</div></td>
               <td className="text-sm">{GST_STATES[r.state_code] ?? '—'}{r.city && <div className="text-xs text-slate-500">{r.city}</div>}</td>
               <td className="text-sm">{r.contact_person && <div>{r.contact_person}</div>}{r.phone}{r.email && <div className="text-xs">{r.email}</div>}</td>
               <td className="text-right">{r.sales ? <>{money(r.amount)}<div className="text-xs text-slate-500">{r.sales} sale(s)</div></> : '—'}</td>
@@ -80,7 +87,7 @@ export default async function Customers({ searchParams }: { searchParams: SP }) 
         <form id="customer" key={e?.id ?? 'new'} action={saveCustomer.bind(null, e ? String(e.id) : null)} className="card space-y-3">
           <Back to={back} />
           <h2 className="h2">{e ? `Edit ${e.name}` : f === 'SUPPLIER' ? 'New Supplier' : 'New Customer / Supplier'}</h2>
-          <CustomerForm c={e ? { ...e } : null} nextCode={next} asSupplier={f === 'SUPPLIER'} />
+          <CustomerForm c={e ? { ...e } : null} nextCode={next} asSupplier={f === 'SUPPLIER'} currencies={currencies} languages={languages} titles={titles} countries={countries} contacts={contacts} documents={documents} />
           <div className="flex gap-2">
             <button className="btn btn-primary">{e ? 'Save' : 'Create'}</button>{e && <Link className="btn" href={back}>Cancel</Link>}
             {e && <ConfirmButton className="btn btn-danger ml-auto" name="_del" value="1" message={`Delete ${e.name}? Parties with sales or purchases cannot be deleted – set Active to No instead.`}>Delete</ConfirmButton>}

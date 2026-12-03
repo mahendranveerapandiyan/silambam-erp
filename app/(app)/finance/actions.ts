@@ -89,8 +89,9 @@ export async function savePurchase(fd: FormData) {
     if (billDate > todayISO()) throw new Error('The bill date cannot be in the future');
     let due: string | null = null;
     if (credit) {
-      const [sd] = await sql`select credit_days from customer where id = ${sup.id}`;
-      due = addDays(billDate, Number(sd?.credit_days ?? 0));
+      const [sd] = await sql`select payment_terms_code, credit_days from customer where id = ${sup.id}`;
+      const { dueDate } = await import('@/lib/paymentTerms');
+      due = dueDate(billDate, sd?.payment_terms_code, sd?.credit_days);
     }
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices, gsts] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price'), g('p_gst')];

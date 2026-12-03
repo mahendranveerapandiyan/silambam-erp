@@ -1,10 +1,10 @@
 'use client';
 import { useState } from 'react';
+import { dueDate, termsLabel } from '@/lib/paymentTerms';
 
-type Sup = { value: string; label: string; creditDays: number | null };
+type Sup = { value: string; label: string; terms: string; creditDays: number | null };
 type Opt = { value: string; label: string };
 
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const show = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(/ /g, '-');
 
 /** Supplier, bill number / date and payment of a purchase; on credit the due date is the bill date + the supplier's credit days. */
@@ -13,8 +13,7 @@ export function PurchaseTerms({ suppliers, modes, today }: { suppliers: Sup[]; m
   const [pay, setPay] = useState('PAID');
   const [billDate, setBillDate] = useState(today);
   const s = suppliers.find((x) => x.value === sup);
-  const days = s?.creditDays ?? 0;
-  const due = billDate ? addDays(billDate, days) : '';
+  const due = billDate ? dueDate(billDate, s?.terms, s?.creditDays) : '';
   return (
     <>
       <label className="block"><span className="label">Supplier{pay === 'CREDIT' && ' *'}</span>
@@ -34,7 +33,7 @@ export function PurchaseTerms({ suppliers, modes, today }: { suppliers: Sup[]; m
         <div data-due-date>
           <span className="label">Due date</span>
           <div className="input flex items-center bg-slate-50 font-medium">{due ? show(due) : '—'}</div>
-          <span className="mt-0.5 block text-xs text-slate-500">{!s ? 'Choose the supplier' : s.creditDays ? `Bill date + ${s.creditDays} credit day(s) of ${s.label.split(' – ')[0].replace(/ \(.*\)$/, '')}` : <>No credit days set for this supplier – due on the bill date. <a className="link" href={`/finance/customers?edit=${s.value}#customer`}>Set credit days</a></>}</span>
+          <span className="mt-0.5 block text-xs text-slate-500">{!s ? 'Choose the supplier' : s.terms === 'DUE_ON_RECEIPT' ? <>Payment terms: due on receipt – due on the bill date. <a className="link" href={`/finance/customers?edit=${s.value}#customer`}>Change terms</a></> : `Bill date with ${s.label.split(' – ')[0].replace(/ \(.*\)$/, '')}'s terms: ${termsLabel(s.terms, s.creditDays)}`}</span>
         </div>
       )}
     </>

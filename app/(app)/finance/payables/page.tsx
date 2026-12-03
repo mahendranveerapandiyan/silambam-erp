@@ -5,6 +5,7 @@ import { refOptions } from '@/lib/dt';
 import { lk, lookupOptions } from '@/lib/lookups';
 import { fmtDate, money, todayISO } from '@/lib/util';
 import { allSupplierBalances, supplierLedger } from '@/lib/payables';
+import { termsLabel } from '@/lib/paymentTerms';
 import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { paySupplier, deleteSupplierPayment } from '../actions';
@@ -36,7 +37,7 @@ export default async function Payables({ searchParams }: { searchParams: SP }) {
         <table className="tbl"><thead><tr><th>Supplier</th><th className="text-right">Bought on credit</th><th className="text-right">Paid</th><th className="text-right">Credit notes</th><th className="text-right">Owed</th><th className="text-right">Overdue</th><th></th></tr></thead>
           <tbody>{all.map((r) => (
             <tr key={r.id} className={String(r.id) === sid ? 'bg-sky-50' : ''}>
-              <td className="font-medium">{r.name} <span className="font-mono text-xs text-slate-500">{r.code}</span>{r.credit_days ? <div className="text-xs text-slate-500">{r.credit_days} days credit</div> : null}</td>
+              <td className="font-medium">{r.name} <span className="font-mono text-xs text-slate-500">{r.code}</span><div className="text-xs text-slate-500">{termsLabel(r.payment_terms_code, r.credit_days)}</div></td>
               <td className="text-right">{money(r.owed)}</td><td className="text-right">{money(r.paid)}</td><td className="text-right">{money(r.credit)}</td>
               <td className="text-right font-semibold">{r.outstanding > 0 ? money(r.outstanding) : r.creditAvailable > 0 ? <span className="text-purple-700">credit {money(r.creditAvailable)}</span> : '—'}</td>
               <td className={`text-right ${r.overdue > 0 ? 'font-semibold text-red-700' : ''}`}>{r.overdue > 0 ? money(r.overdue) : '—'}</td>

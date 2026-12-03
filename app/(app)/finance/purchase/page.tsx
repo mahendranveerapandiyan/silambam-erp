@@ -8,6 +8,7 @@ import { fmtDate, money, todayISO } from '@/lib/util';
 import { PageHeader, Flash, Field, Select, Back, Empty, type SP } from '@/components/ui';
 import { PurchaseLines } from '@/components/PurchaseLines';
 import { PurchaseTerms } from '@/components/PurchaseTerms';
+import { termsLabel } from '@/lib/paymentTerms';
 import { savePurchase } from '../actions';
 
 /** Inventory purchase: one expense in Finance, the items straight into stock at the business unit. */
@@ -20,8 +21,8 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
     from item i left join lateral (select coalesce(t.base_cost, t.unit_price) base_cost, t.gst_rate from stock_txn t where t.item_id = i.id and t.txn_type_code = 'RECEIPT' and t.unit_price is not null order by t.txn_date desc, t.id desc limit 1) lc on true
     where i.enterprise_id = ${u.enterpriseId} and i.active_flag = 'Y' order by i.name, i.size_label`)
     .map((i) => ({ value: String(i.id), label: `${i.name}${i.size_label ? ` – ${i.size_label}` : ''} (${i.code})`, cost: Number(i.last_cost ?? i.unit_price ?? 0), gst: Number(i.last_gst ?? 0) }));
-  const suppliers = (await sql`select id, code, name, city, payment_terms, credit_days from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and is_supplier = 'Y' order by name`)
-    .map((x) => ({ value: String(x.id), creditDays: x.credit_days === null ? null : Number(x.credit_days), label: `${x.name}${x.city ? ` – ${x.city}` : ''}${x.credit_days ? ` (${x.credit_days} days credit)` : x.payment_terms ? ` (${x.payment_terms})` : ''}`, code: x.code }));
+  const suppliers = (await sql`select id, code, name, city, payment_terms_code, credit_days from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and is_supplier = 'Y' order by name`)
+    .map((x) => ({ value: String(x.id), terms: String(x.payment_terms_code ?? 'DUE_ON_RECEIPT'), creditDays: x.credit_days === null ? null : Number(x.credit_days), label: `${x.name}${x.city ? ` – ${x.city}` : ''} (${termsLabel(x.payment_terms_code, x.credit_days)})`, code: x.code }));
   const recent = await sql`select f.id, f.txn_date, f.bill_date, f.amount, f.taxable_amount, coalesce(f.cgst_amount, 0) + coalesce(f.sgst_amount, 0) + coalesce(f.igst_amount, 0) gst, f.supplier_name, f.reference, f.description, f.payment_status, f.due_date,
       (select name from business_unit_f b where b.id = f.business_unit_id order by effective_start_date desc limit 1) bu
     from finance_txn f where f.enterprise_id = ${u.enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' order by f.txn_date desc, f.id desc limit 10`;
