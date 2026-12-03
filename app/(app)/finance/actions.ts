@@ -84,11 +84,13 @@ export async function savePurchase(fd: FormData) {
     if (o.supplier_id && (!sup || sup.active_flag !== 'Y')) throw new Error('Choose an active supplier');
     o.supplier_name = sup?.name ?? null;
     if (credit && !sup) throw new Error('A purchase on credit needs a supplier – choose one (or add them in Finance › Suppliers)');
+    // the bill / invoice date; on credit the due date is that date + the supplier's credit days
+    const billDate = o.bill_date || date;
+    if (billDate > todayISO()) throw new Error('The bill date cannot be in the future');
     let due: string | null = null;
     if (credit) {
       const [sd] = await sql`select credit_days from supplier where id = ${sup.id}`;
-      due = o.due_date || addDays(date, Number(sd?.credit_days ?? 0));
-      if (due < date) throw new Error('The due date cannot be before the purchase date');
+      due = addDays(billDate, Number(sd?.credit_days ?? 0));
     }
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price')];
@@ -121,7 +123,7 @@ export async function savePurchase(fd: FormData) {
         ids.push({ id, l });
       }
       const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
-        amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due,
+        amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due, bill_date: billDate,
         description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;
       await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(f.id) });
       for (const { id, l } of ids)

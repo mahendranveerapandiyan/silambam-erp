@@ -9,10 +9,10 @@ import { todayISO } from './util';
  *  They settle the oldest bills first. A negative balance is credit the supplier still owes us.
  */
 
-export type Bill = { id: string; txn_date: string; due_date: string | null; reference: string | null; amount: number; settled: number; open: number; overdue: boolean };
+export type Bill = { id: string; txn_date: string; bill_date: string | null; due_date: string | null; reference: string | null; amount: number; settled: number; open: number; overdue: boolean };
 
 export async function supplierLedger(db: Tx | typeof sql, supplierId: string) {
-  const bills = await db`select id, txn_date, due_date, reference, amount from finance_txn
+  const bills = await db`select id, txn_date, bill_date, due_date, reference, amount from finance_txn
     where supplier_id = ${supplierId} and category_code = 'INVENTORY_PURCHASE' and payment_status = 'CREDIT' order by txn_date, id`;
   const [p] = await db`select coalesce(sum(amount), 0) a from supplier_payment where supplier_id = ${supplierId}`;
   const [c] = await db`select coalesce(sum(amount), 0) a from purchase_return where supplier_id = ${supplierId} and settlement_code = 'CREDIT'`;
@@ -23,7 +23,7 @@ export async function supplierLedger(db: Tx | typeof sql, supplierId: string) {
     const amt = Number(b.amount), s = Math.min(pool, amt);
     pool = Math.round((pool - s) * 100) / 100;
     const open = Math.round((amt - s) * 100) / 100;
-    return { id: String(b.id), txn_date: b.txn_date, due_date: b.due_date, reference: b.reference, amount: amt, settled: s, open, overdue: open > 0 && !!b.due_date && b.due_date < today };
+    return { id: String(b.id), txn_date: b.txn_date, bill_date: b.bill_date, due_date: b.due_date, reference: b.reference, amount: amt, settled: s, open, overdue: open > 0 && !!b.due_date && b.due_date < today };
   });
   const owed = out.reduce((t, b) => t + b.amount, 0);
   const balance = Math.round((owed - paid - credit) * 100) / 100;

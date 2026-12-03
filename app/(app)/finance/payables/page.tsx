@@ -49,9 +49,9 @@ export default async function Payables({ searchParams }: { searchParams: SP }) {
         <div id="detail" className="grid gap-4 lg:grid-cols-3">
           <div className="card overflow-x-auto lg:col-span-2">
             <h2 className="h2">{sup.name} – bills on credit</h2>
-            <table className="tbl"><thead><tr><th>Bought</th><th>Bill</th><th>Due</th><th className="text-right">Amount</th><th className="text-right">Settled</th><th className="text-right">Open</th></tr></thead>
+            <table className="tbl"><thead><tr><th>Bought</th><th>Bill</th><th>Bill date</th><th>Due</th><th className="text-right">Amount</th><th className="text-right">Settled</th><th className="text-right">Open</th></tr></thead>
               <tbody>{led.bills.map((b) => (
-                <tr key={b.id}><td>{fmtDate(b.txn_date)}</td><td>{b.reference}</td><td className={b.overdue ? 'font-semibold text-red-700' : ''}>{fmtDate(b.due_date)}{b.overdue && <> <Badge color="red">overdue</Badge></>}</td>
+                <tr key={b.id}><td>{fmtDate(b.txn_date)}</td><td>{b.reference}</td><td>{fmtDate(b.bill_date)}</td><td className={b.overdue ? 'font-semibold text-red-700' : ''}>{fmtDate(b.due_date)}{b.overdue && <> <Badge color="red">overdue</Badge></>}</td>
                   <td className="text-right">{money(b.amount)}</td><td className="text-right">{money(b.settled)}</td>
                   <td className="text-right">{b.open > 0 ? <b>{money(b.open)}</b> : <Badge color="green">Paid</Badge>}</td></tr>))}</tbody></table>
             {!led.bills.length && <Empty>No bills on credit.</Empty>}
