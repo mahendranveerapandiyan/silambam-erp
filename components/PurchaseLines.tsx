@@ -14,12 +14,20 @@ export function PurchaseLines({ items, categories }: { items: Item[]; categories
   const [type, setType] = useState('CGST_SGST');
   const set = (k: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.k === k ? { ...r, ...patch } : r)));
   const taxable = (r: (typeof rows)[number]) => r2((Number(r.qty) || 0) * (Number(r.cost) || 0));
-  const tax = (r: (typeof rows)[number]) => r2(taxable(r) * (Number(r.gst) || 0) / 100);
+  const lineTax = (r: (typeof rows)[number]) => r2(taxable(r) * (Number(r.gst) || 0) / 100);
   const tTaxable = r2(rows.reduce((t, r) => t + taxable(r), 0));
-  const tGst = r2(rows.reduce((t, r) => t + tax(r), 0));
+  const tGst = r2(rows.reduce((t, r) => t + lineTax(r), 0));
   const half = r2(tGst / 2);
+  const tax = type === 'IGST' ? 'IGST' : 'CGST + SGST';
   return (
     <div>
+      {/* chosen first: it applies to every line and names the tax columns */}
+      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-sky-200 bg-sky-50 p-2" data-gst-type>
+        <span className="text-sm font-semibold">GST type for this bill *</span>
+        {[['CGST_SGST', 'CGST + SGST (supplier in the same state)'], ['IGST', 'IGST (supplier in another state)']].map(([v, l]) => (
+          <label key={v} className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${type === v ? 'border-sky-600 bg-white font-semibold text-sky-800' : 'border-slate-300 bg-white'}`}>
+            <input type="radio" name="gst_type" value={v} checked={type === v} onChange={() => setType(v)} className="sr-only" />{l}</label>))}
+      </div>
       <div className="space-y-2">{rows.map((r, i) => (
         <div key={r.k} className="rounded-md border border-slate-200 p-2" data-purchase-line>
           <div className="grid items-end gap-2 sm:grid-cols-12">
@@ -32,11 +40,11 @@ export function PurchaseLines({ items, categories }: { items: Item[]; categories
               </select></label>
             <label className="sm:col-span-1"><span className="label">HSN / SAC</span><input name="p_hsn" value={r.hsn} maxLength={8} inputMode="numeric" className="input font-mono" aria-label={`HSN ${i + 1}`} onChange={(e) => set(r.k, { hsn: e.target.value.replace(/\D/g, '') })} /></label>
             <label className="sm:col-span-1"><span className="label">Qty *</span><input name="p_qty" type="number" min={1} step={1} value={r.qty} required className="input" onChange={(e) => set(r.k, { qty: Number(e.target.value) })} /></label>
-            <label className="sm:col-span-2"><span className="label">Unit cost (before GST) *</span><input name="p_cost" type="number" min={0} step="0.01" value={r.cost} required className="input" onChange={(e) => set(r.k, { cost: Number(e.target.value) })} /></label>
-            <label className="sm:col-span-1"><span className="label">GST %</span>
-              <select name="p_gst" value={r.gst} className="input" aria-label={`GST ${i + 1}`} onChange={(e) => set(r.k, { gst: Number(e.target.value) })}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
+            <label className="sm:col-span-2"><span className="label" data-cost-heading>Unit cost (before {tax}) *</span><input name="p_cost" type="number" min={0} step="0.01" value={r.cost} required className="input" onChange={(e) => set(r.k, { cost: Number(e.target.value) })} /></label>
+            <label className="sm:col-span-1"><span className="label" data-rate-heading>{tax} %</span>
+              <select name="p_gst" value={r.gst} className="input" aria-label={`${tax} rate ${i + 1}`} onChange={(e) => set(r.k, { gst: Number(e.target.value) })}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
             <div className="text-right text-sm sm:col-span-3" data-line-amount>
-              <div>{inr(taxable(r))}</div>{tax(r) > 0 && <div className="text-xs text-slate-500">+ GST {inr(tax(r))} = <b>{inr(taxable(r) + tax(r))}</b></div>}
+              <div>{inr(taxable(r))}</div>{lineTax(r) > 0 && <div className="text-xs text-slate-500">+ {tax} {inr(lineTax(r))} = <b>{inr(taxable(r) + lineTax(r))}</b></div>}
             </div>
             <div className="sm:col-span-1">{rows.length > 1 && <button type="button" className="btn btn-sm" aria-label="Remove line" onClick={() => setRows(rows.filter((x) => x.k !== r.k))}>✕</button>}</div>
           </div>
@@ -52,8 +60,6 @@ export function PurchaseLines({ items, categories }: { items: Item[]; categories
       <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <button type="button" className="btn btn-sm" onClick={() => setRows([...rows, { k: Math.max(...rows.map((x) => x.k)) + 1, item: '', qty: 1, cost: 0, gst: rows[rows.length - 1]?.gst ?? 0, hsn: '' }])}>+ Add another item</button>
         <div className="min-w-[18rem] rounded-md border border-slate-200 p-2 text-sm" data-purchase-total>
-          <label className="mb-1 flex items-center justify-between gap-2"><span className="text-slate-500">GST type</span>
-            <select name="gst_type" value={type} onChange={(e) => setType(e.target.value)} className="input w-auto py-1 text-sm"><option value="CGST_SGST">CGST + SGST (same state)</option><option value="IGST">IGST (other state)</option></select></label>
           <div className="flex justify-between"><span>Taxable value</span><span>{inr(tTaxable)}</span></div>
           {type === 'CGST_SGST'
             ? <><div className="flex justify-between"><span>CGST</span><span>{inr(half)}</span></div><div className="flex justify-between"><span>SGST</span><span>{inr(r2(tGst - half))}</span></div></>
