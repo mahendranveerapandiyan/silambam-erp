@@ -34,7 +34,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             const total = Object.values(i.stock as Record<string, number>).reduce((a, b) => a + Number(b), 0);
             return (
               <tr key={i.id} className={i.active_flag === 'N' ? 'opacity-50' : ''}>
-                <td className="font-mono text-xs">{i.code}</td><td>{i.name}</td><td>{L('ITEM_CATEGORY', i.category_code)}</td><td>{i.size_label}</td><td>{i.for_sale_flag === 'Y' ? <Badge color="blue">For sale</Badge> : <Badge color="purple">Not for sale · Item Pass</Badge>}</td><td className="text-right">{money(i.unit_price)}</td>
+                <td className="font-mono text-xs">{i.code}</td><td>{i.name}</td><td>{L('ITEM_CATEGORY', i.category_code)}</td><td>{i.size_label}{i.hsn_code && <div className="font-mono text-[11px] text-slate-500">HSN {i.hsn_code}</div>}</td><td>{i.for_sale_flag === 'Y' ? <Badge color="blue">For sale</Badge> : <Badge color="purple">Not for sale · Item Pass</Badge>}</td><td className="text-right">{money(i.unit_price)}</td>
                 {bus.map((b) => { const q = Number(i.stock[b.value] ?? 0); return <td key={b.value} className={`text-right ${q <= Number(i.reorder_level) ? 'font-bold text-red-700' : ''}`}>{q}</td>; })}
                 <td className="text-right font-semibold">{total}</td>
                 <td>{canEdit && <a href={`?edit=${i.id}#item`} className="btn btn-sm">Edit</a>}</td>
@@ -54,6 +54,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             <Field label="Name *" className="sm:col-span-2"><input name="name" defaultValue={editing?.name} className="input" required /></Field>
             <Field label="Category *"><Select name="category_code" options={cats} value={editing?.category_code} required /></Field>
             <Field label="Size / Variant"><input name="size_label" defaultValue={editing?.size_label ?? ''} className="input" /></Field>
+            <Field label="HSN / SAC" help="4–8 digits"><input name="hsn_code" defaultValue={editing?.hsn_code ?? ''} maxLength={8} inputMode="numeric" className="input font-mono" /></Field>
             <Field label="UOM"><Select name="uom_code" options={uoms} value={editing?.uom_code ?? 'EA'} empty={false} /></Field>
             <Field label="Sale Price"><input name="unit_price" type="number" step="0.01" defaultValue={editing?.unit_price ?? ''} className="input" /></Field>
             <Field label="Reorder Level"><input name="reorder_level" type="number" defaultValue={editing?.reorder_level ?? 5} className="input" /></Field>

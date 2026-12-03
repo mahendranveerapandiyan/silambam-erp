@@ -14,13 +14,14 @@ export async function saveItem(id: string | null, fd: FormData) {
   await act(backOf(fd, '/inventory'), async () => {
     const o = formObj(fd);
     if (!o.name || !o.category_code) throw new Error('Name and category are required');
+    if (o.hsn_code && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(o.hsn_code)) throw new Error('HSN / SAC code is 4, 6 or 8 digits');
     const auto = !id && (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
     const openQty = id ? 0 : Number(o.opening_qty || 0);
     if (!Number.isFinite(openQty) || openQty < 0) throw new Error('Opening quantity cannot be negative');
     if (openQty > 0 && !o.opening_bu) throw new Error('Choose the business unit that holds the opening quantity');
     if (openQty > 0) { const [b] = await sql`select 1 from business_unit where id = ${o.opening_bu} and enterprise_id = ${u.enterpriseId}`; if (!b) throw new Error('Business unit not found'); }
     if (!auto && !o.code) throw new Error('Code is required (Enterprise › Code Generation sets item codes to Manual)');
-    const v = { code: (o.code ?? '').toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, uom_code: o.uom_code ?? 'EA',
+    const v = { code: (o.code ?? '').toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, hsn_code: o.hsn_code ?? null, uom_code: o.uom_code ?? 'EA',
       unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y' };
     if (id) {
       // the code of an existing item stays as it is
@@ -98,7 +99,7 @@ async function sellToStudent(fd: FormData) {
           description: `${it.name}${it.size_label ? ' (' + it.size_label + ')' : ''} × ${l.qty}`, amount, dueDate: date, by: u.username,
           sourceType: 'SALE', ayId: ay?.id, buId: st.business_unit_id, assignmentId: st.id });
         await tx`insert into stock_txn ${tx({ item_id: l.item, business_unit_id: st.business_unit_id, txn_date: date, txn_type_code: 'SALE', quantity: -l.qty,
-          unit_price: it.unit_price, person_id: st.person_id, buyer_type: 'STUDENT', fee_demand_id: did, reference: o.reference, created_by: u.username })}`;
+          unit_price: it.unit_price, hsn_code: it.hsn_code, person_id: st.person_id, buyer_type: 'STUDENT', fee_demand_id: did, reference: o.reference, created_by: u.username })}`;
         total += amount;
       }
       await alertLowStock(tx, u.enterpriseId, String(st.business_unit_id), before, u.displayName);
@@ -163,7 +164,7 @@ async function sellToOthers(fd: FormData, buyer: 'STAFF' | 'OTHER') {
         const [s] = await tx`select coalesce(sum(quantity),0) q from stock_txn where item_id = ${l.item} and business_unit_id = ${buId}`;
         if (Number(s.q) < l.qty) throw new Error(`${label}: only ${s.q} in stock at this business unit`);
         const [t] = await tx`insert into stock_txn ${tx({ item_id: l.item, business_unit_id: buId, txn_date: date, txn_type_code: 'SALE', quantity: -l.qty,
-          unit_price: it.unit_price, person_id: personId, buyer_type: buyer, buyer_name: buyer === 'OTHER' ? who.trim() : null, buyer_phone: buyer === 'OTHER' ? o.buyer_phone : null, customer_id: customerId,
+          unit_price: it.unit_price, hsn_code: it.hsn_code, person_id: personId, buyer_type: buyer, buyer_name: buyer === 'OTHER' ? who.trim() : null, buyer_phone: buyer === 'OTHER' ? o.buyer_phone : null, customer_id: customerId,
           reference: o.reference, created_by: u.username })} returning id`;
         ids.push(String(t.id));
         total += Number(it.unit_price) * l.qty;

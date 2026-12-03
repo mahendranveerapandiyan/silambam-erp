@@ -42,11 +42,26 @@ export function CustomerForm({ c, nextCode, asSupplier = false, currencies, lang
   const [people, setPeople] = useState<Contact[]>(contacts.length ? contacts : []);
   const business = type === 'COMPANY';
   const info = treat === 'REGISTERED' && gstin ? parseGstin(gstin) : null;
+  const [look, setLook] = useState<{ state: 'idle' | 'busy' | 'done' | 'off' | 'error'; text?: string }>({ state: 'idle' });
+  const fetchDetails = async (g: string) => {
+    setLook({ state: 'busy' });
+    try {
+      const r = await (await fetch(`/api/gstin-lookup?gstin=${encodeURIComponent(g)}`)).json();
+      if (!r.configured) return setLook({ state: 'off' });
+      if (!r.ok) return setLook({ state: 'error', text: r.error });
+      const legal = r.legalName ?? r.tradeName ?? '';
+      setCompany(legal); setType('COMPANY');
+      setDisplay((d) => (!d || d === company ? (r.tradeName || legal) : d));
+      if (r.address?.line1 || r.address?.city) setBill((b) => ({ ...b, address: r.address.line1 || b.address, address2: r.address.line2 || b.address2, city: r.address.city || b.city, state: r.address.stateCode ?? b.state, pincode: r.address.pincode || b.pincode, country: 'IN' }));
+      setLook({ state: 'done', text: `${legal}${r.tradeName && r.tradeName !== legal ? ` (trading as ${r.tradeName})` : ''}${r.status ? ` · ${r.status}` : ''}${r.registeredOn ? ` · registered ${r.registeredOn}` : ''}` });
+    } catch { setLook({ state: 'error', text: 'The GST lookup could not be reached' }); }
+  };
   const onGstin = (v: string) => {
     const g = v.toUpperCase().replace(/\s/g, '');
     setGstin(g);
     const p = parseGstin(g);
-    if (p.ok) { setPan(p.pan); setState(p.stateCode); if (!p.isIndividual) setType('COMPANY'); }
+    if (p.ok) { setPan(p.pan); setState(p.stateCode); if (!p.isIndividual) setType('COMPANY'); if (g !== c?.gstin) fetchDetails(g); }
+    else setLook({ state: 'idle' });
   };
   const panBad = pan && !PAN_RE.test(pan);
   const addr = (prefix: 'billing' | 'shipping', a: Addr, set: (x: Addr) => void) => (
@@ -102,6 +117,12 @@ export function CustomerForm({ c, nextCode, asSupplier = false, currencies, lang
               {!gstin ? <span className="text-slate-500">Type the GSTIN – the state, PAN and constitution are read from it.</span>
                 : info?.ok ? <span className="text-green-800">✓ Valid GSTIN · <b>{info.state}</b> ({info.stateCode}) · PAN {info.pan} · {info.constitution}</span>
                 : <span className="text-red-700">✗ {info && !info.ok ? info.error : ''}</span>}
+              <div className="text-xs" data-gst-lookup={look.state}>
+                {look.state === 'busy' && <span className="text-slate-500">Looking up the registered name…</span>}
+                {look.state === 'done' && <span className="text-green-800">From GST records: <b>{look.text}</b> – company name{bill.address ? ' and billing address' : ''} filled in.</span>}
+                {look.state === 'error' && <span className="text-amber-700">GST records: {look.text}. Enter the name yourself.</span>}
+                {look.state === 'off' && <span className="text-slate-500">Automatic name lookup is not set up (Configuration › Enterprise › GST Number Lookup) – enter the company name from the GST certificate.</span>}
+              </div>
             </div>
           </>}
           <L t="Place of Supply *"><select name="state_code" value={state} onChange={(e) => setState(e.target.value)} disabled={!!info?.ok || treat === 'OVERSEAS'} required className="input">

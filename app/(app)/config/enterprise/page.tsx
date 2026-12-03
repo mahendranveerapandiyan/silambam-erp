@@ -4,7 +4,7 @@ import { sql } from '@/lib/db';
 import { getAsOf } from '@/lib/asof';
 import { lookupOptions } from '@/lib/lookups';
 import { PageHeader, Flash, Field, Select, type SP } from '@/components/ui';
-import { saveEnterprise, saveCodeRules } from '../actions';
+import { saveEnterprise, saveCodeRules, saveGstLookup } from '../actions';
 import { CODE_ENTITIES, codeRules, previewCode, codeLabel } from '@/lib/structureCodes';
 import { getEntity } from '@/lib/entities';
 import { EditableForm } from '@/components/EditMode';
@@ -57,8 +57,24 @@ export default async function EnterprisePage({ searchParams }: { searchParams: S
         </div>
       </EditableForm>
       <CodeGeneration />
+      <GstLookup />
     </div>
   );
+
+  async function GstLookup() {
+    const [g] = await sql`select gst_lookup_url, gst_lookup_key is not null and gst_lookup_key <> '' has_key from enterprise where id = ${u.enterpriseId}`;
+    return (
+      <div className="mt-6" id="gst-lookup">
+        <h2 className="h2">GST Number Lookup</h2>
+        <p className="muted mb-2">Fills the registered name and address when a GSTIN is typed on a customer / supplier. It needs an account with a GST lookup provider (for example gstincheck.co.in or a GST Suvidha Provider): put their address with <code>{'{gstin}'}</code> and <code>{'{key}'}</code> where the GSTIN and your API key go, and the API key.</p>
+        <form action={saveGstLookup} className="card grid items-end gap-3 sm:grid-cols-3">
+          <Field label="Lookup address (URL)" className="sm:col-span-2"><input name="gst_lookup_url" defaultValue={g?.gst_lookup_url ?? ''} placeholder="https://sheet.gstincheck.co.in/check/{key}/{gstin}" className="input font-mono text-sm" disabled={!write} /></Field>
+          <Field label="API key" help={g?.has_key ? 'Saved – leave empty to keep it' : 'Not set'}><input name="gst_lookup_key" type="password" autoComplete="off" className="input" disabled={!write} /></Field>
+          {write && <div className="flex gap-2 sm:col-span-3"><button className="btn btn-primary">Save</button>{g?.gst_lookup_url && <button className="btn" name="clear" value="1">Turn off</button>}</div>}
+        </form>
+      </div>
+    );
+  }
 
   async function CodeGeneration() {
     const rules = await codeRules(u.enterpriseId);

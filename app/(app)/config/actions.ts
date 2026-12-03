@@ -361,3 +361,17 @@ export async function saveCodeRules(fd: FormData) {
     return { msg: `Code generation has been saved – ${n} record type(s) get automatic codes.` };
   });
 }
+
+/** Enterprise › GST Number Lookup: the provider URL template and API key (the key is never shown again). */
+export async function saveGstLookup(fd: FormData) {
+  const u = await requirePriv('CD_ENTERPRISE_PRV', 'WRITE');
+  await act('/config/enterprise#gst-lookup', async () => {
+    const o = formObj(fd);
+    if (o.clear) { await sql`update enterprise set gst_lookup_url = null, gst_lookup_key = null where id = ${u.enterpriseId}`; return { msg: 'GST number lookup has been turned off.' }; }
+    const url = (o.gst_lookup_url ?? '').trim();
+    if (!/^https?:\/\/\S+$/.test(url) || !url.includes('{gstin}')) throw new Error('Enter the lookup address, with {gstin} where the GST number goes');
+    if (o.gst_lookup_key) await sql`update enterprise set gst_lookup_url = ${url}, gst_lookup_key = ${o.gst_lookup_key.trim()} where id = ${u.enterpriseId}`;
+    else await sql`update enterprise set gst_lookup_url = ${url} where id = ${u.enterpriseId}`;
+    return { msg: 'GST number lookup saved – typing a GSTIN on a customer now fills the registered name and address.' };
+  });
+}

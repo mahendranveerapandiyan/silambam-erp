@@ -17,7 +17,8 @@ export async function loadReceipt(id: string, enterpriseId: string) {
 
 /** The printable fee receipt, signed with the class / branch signature (Fees › Receipt Signatures). */
 export async function ReceiptView({ p, enterpriseId, back }: { p: Record<string, any>; enterpriseId: string; back?: React.ReactNode }) {
-  const lines = await sql`select fa.amount, d.description, d.period_label from fee_allocation fa join fee_demand d on d.id = fa.demand_id where fa.payment_id = ${p.id} order by d.due_date`;
+  const lines = await sql`select fa.amount, d.description, d.period_label, (select st.hsn_code from stock_txn st where st.fee_demand_id = d.id and st.hsn_code is not null limit 1) hsn
+    from fee_allocation fa join fee_demand d on d.id = fa.demand_id where fa.payment_id = ${p.id} order by d.due_date`;
   const [ent, L, sig] = [await enterpriseInfo(enterpriseId), await lk(), await receiptSignature(String(p.person_id), String(p.payment_date))];
   return (
     <div className="mx-auto max-w-lg">
@@ -33,7 +34,7 @@ export async function ReceiptView({ p, enterpriseId, back }: { p: Record<string,
           <div>Student: <b>{p.full_name}</b></div><div className="text-right">{p.assignment_number}</div>
         </div>
         <table className="tbl"><thead><tr><th>Particulars</th><th className="text-right">Amount</th></tr></thead>
-          <tbody>{lines.map((l, i) => <tr key={i}><td>{l.description} {l.period_label}</td><td className="text-right">{money(l.amount)}</td></tr>)}</tbody>
+          <tbody>{lines.map((l, i) => <tr key={i}><td>{l.description} {l.period_label}{l.hsn && <span className="ml-1 font-mono text-[11px] text-gray-500">HSN {l.hsn}</span>}</td><td className="text-right">{money(l.amount)}</td></tr>)}</tbody>
           <tfoot><tr className="font-bold"><td>Total</td><td className="text-right">{money(p.amount)}</td></tr></tfoot></table>
         <div className="mt-3 text-sm">Mode: {L('PAYMENT_MODE', p.payment_mode_code)}{p.reference && ` · Ref ${p.reference}`}</div>
         <div className="mt-6 flex items-end justify-between text-xs text-gray-500">

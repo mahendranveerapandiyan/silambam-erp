@@ -13,7 +13,7 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_INVENTORY_SALE_PRV');
   const sp = await searchParams;
   const today = todayISO();
-  const items = await sql`select id, code, name, size_label, unit_price from item where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and for_sale_flag = 'Y' order by name, size_label`;
+  const items = await sql`select id, code, name, size_label, unit_price, hsn_code from item where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and for_sale_flag = 'Y' order by name, size_label`;
   const students = (await sql`select a.assignment_number, ${fullName()} full_name from assignment a
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     join person p on p.id = a.person_id ${personAsOf(today)}
@@ -57,7 +57,7 @@ export default async function Sale({ searchParams }: { searchParams: SP }) {
         {[0, 1, 2, 3, 4].map((i) => (
           <div key={i} className="grid grid-cols-[1fr_6rem] gap-2">
             <select name={`item_${i}`} className="input" defaultValue=""><option value="">{i === 0 ? 'Select item *' : '— another item —'}</option>
-              {items.map((it) => <option key={it.id} value={it.id} data-code={it.code}>{it.name}{it.size_label ? ` – ${it.size_label}` : ''} · {money(it.unit_price)}</option>)}</select>
+              {items.map((it) => <option key={it.id} value={it.id} data-code={it.code}>{it.name}{it.size_label ? ` – ${it.size_label}` : ''} · {money(it.unit_price)}{it.hsn_code ? ` · HSN ${it.hsn_code}` : ''}</option>)}</select>
             <input name={`qty_${i}`} type="number" min="0" defaultValue={i === 0 ? 1 : ''} placeholder="Qty" className="input" />
           </div>
         ))}

@@ -17,10 +17,10 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
   const asOf = await getAsOf();
   const [bus, modes, cats] = [await refOptions('business-units', u.enterpriseId, asOf), await lookupOptions('PAYMENT_MODE', asOf), await lookupOptions('ITEM_CATEGORY', asOf)];
   // last purchase cost of each item (else its sale price) as the starting unit cost
-  const items = (await sql`select i.id, i.code, i.name, i.size_label, i.unit_price, lc.base_cost last_cost, lc.gst_rate last_gst
+  const items = (await sql`select i.id, i.code, i.name, i.size_label, i.unit_price, i.hsn_code, lc.base_cost last_cost, lc.gst_rate last_gst
     from item i left join lateral (select coalesce(t.base_cost, t.unit_price) base_cost, t.gst_rate from stock_txn t where t.item_id = i.id and t.txn_type_code = 'RECEIPT' and t.unit_price is not null order by t.txn_date desc, t.id desc limit 1) lc on true
     where i.enterprise_id = ${u.enterpriseId} and i.active_flag = 'Y' order by i.name, i.size_label`)
-    .map((i) => ({ value: String(i.id), label: `${i.name}${i.size_label ? ` – ${i.size_label}` : ''} (${i.code})`, cost: Number(i.last_cost ?? i.unit_price ?? 0), gst: Number(i.last_gst ?? 0) }));
+    .map((i) => ({ value: String(i.id), label: `${i.name}${i.size_label ? ` – ${i.size_label}` : ''} (${i.code})`, cost: Number(i.last_cost ?? i.unit_price ?? 0), gst: Number(i.last_gst ?? 0), hsn: String(i.hsn_code ?? '') }));
   const suppliers = (await sql`select id, code, name, city, payment_terms_code, credit_days from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and is_supplier = 'Y' order by name`)
     .map((x) => ({ value: String(x.id), terms: String(x.payment_terms_code ?? 'DUE_ON_RECEIPT'), creditDays: x.credit_days === null ? null : Number(x.credit_days), label: `${x.name}${x.city ? ` – ${x.city}` : ''} (${termsLabel(x.payment_terms_code, x.credit_days)})`, code: x.code }));
   const recent = await sql`select f.id, f.txn_date, f.bill_date, f.amount, f.taxable_amount, coalesce(f.cgst_amount, 0) + coalesce(f.sgst_amount, 0) + coalesce(f.igst_amount, 0) gst, f.supplier_name, f.reference, f.description, f.payment_status, f.due_date,

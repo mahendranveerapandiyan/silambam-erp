@@ -101,7 +101,13 @@ export async function gstSummary(enterpriseId: string, from: string, to: string,
     group by 1, 2 order by gst desc, 1`;
   const sRows = sups.map((s) => [String(s.name), s.gstin ?? '—', s.n, r2(s.taxable), r2(s.gst), r2(s.total)]);
   const t3: Table = { title: 'By supplier', head: ['Supplier', 'GSTIN', 'Bills', 'Taxable value', 'GST', 'Total'], rows: sRows, money: [3, 4, 5], foot: ['Total', '', sRows.reduce((t, r) => t + Number(r[2]), 0), sumCol(sRows, 3), sumCol(sRows, 4), sumCol(sRows, 5)] };
-  return [t1, t2, t3];
+  const hsn = await sql`select coalesce(t.hsn_code, '—') hsn, coalesce(t.gst_rate, 0) rate, sum(t.quantity) qty, sum(t.quantity * coalesce(t.base_cost, t.unit_price)) taxable, sum(coalesce(t.gst_amount, 0)) gst
+    from stock_txn t join finance_txn f on f.id = t.finance_txn_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and t.txn_type_code = 'RECEIPT'
+      and f.txn_date between ${from} and ${to} ${buF} group by 1, 2 order by 1, 2`;
+  const hRows = hsn.map((h) => [String(h.hsn), `${Number(h.rate)}%`, r2(h.qty), r2(h.taxable), r2(h.gst), r2(Number(h.taxable) + Number(h.gst))]);
+  const t4: Table = { title: 'HSN / SAC summary', head: ['HSN / SAC', 'Rate', 'Quantity', 'Taxable value', 'GST', 'Total'], rows: hRows, money: [3, 4, 5],
+    foot: ['Total', '', r2(hRows.reduce((t, r) => t + Number(r[2]), 0)), sumCol(hRows, 3), sumCol(hRows, 4), sumCol(hRows, 5)] };
+  return [t1, t2, t4, t3];
 }
 
 export async function buildReport(tab: string, enterpriseId: string, from: string, to: string, bu: string | null) {

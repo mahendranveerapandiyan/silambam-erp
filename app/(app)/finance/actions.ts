@@ -95,13 +95,15 @@ export async function savePurchase(fd: FormData) {
     }
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices, gsts] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price'), g('p_gst')];
-    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), gst: Number(gsts[i] || 0), name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
+    const hsns = g('p_hsn');
+    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), gst: Number(gsts[i] || 0), hsn: (hsns[i] ?? '').trim() || null, name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
     if (!lines.length) throw new Error('Add at least one item');
     for (const l of lines) {
       if (!(l.qty > 0) || !Number.isInteger(l.qty)) throw new Error('Every line needs a whole quantity of 1 or more');
       if (!(l.cost >= 0)) throw new Error('Unit cost cannot be negative');
       if (l.item === 'NEW' && (!l.name || !l.cat)) throw new Error('A new item needs a name and a category');
       if (![0, 5, 12, 18, 28].includes(l.gst)) throw new Error('GST rate must be 0, 5, 12, 18 or 28%');
+      if (l.hsn && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(l.hsn)) throw new Error(`HSN / SAC code ${l.hsn} should be 4, 6 or 8 digits`);
     }
     // GST: per line on the cost before GST; the bill total includes it
     const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -120,11 +122,12 @@ export async function savePurchase(fd: FormData) {
         let id = l.item;
         if (l.item === 'NEW') {
           const code = auto ? (await takeCode(tx, u.enterpriseId, 'items'))! : `P${Date.now().toString(36).toUpperCase()}${created.length}`;
-          const [it] = await tx`insert into item ${tx({ enterprise_id: u.enterpriseId, code, name: l.name!, category_code: l.cat, uom_code: 'EA', unit_price: l.price, reorder_level: 0, for_sale_flag: l.sale, created_by: u.username })} returning id`;
+          const [it] = await tx`insert into item ${tx({ enterprise_id: u.enterpriseId, code, name: l.name!, category_code: l.cat, uom_code: 'EA', unit_price: l.price, reorder_level: 0, for_sale_flag: l.sale, hsn_code: l.hsn, created_by: u.username })} returning id`;
           id = String(it.id); created.push(`${l.name} (${code})`);
         } else {
           const [it] = await tx`select id from item where id = ${l.item} and enterprise_id = ${u.enterpriseId}`;
           if (!it) throw new Error('Item not found – refresh the page');
+          if (l.hsn) await tx`update item set hsn_code = ${l.hsn} where id = ${l.item} and hsn_code is null`; // the item remembers its HSN
         }
         const [it] = await tx`select name, size_label from item where id = ${id}`;
         desc.push(`${it.name}${it.size_label ? ` ${it.size_label}` : ''} × ${l.qty}`);
@@ -137,7 +140,7 @@ export async function savePurchase(fd: FormData) {
       await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(f.id) });
       for (const { id, l } of ids)
         await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'RECEIPT', quantity: l.qty,
-          unit_price: r2(l.cost * (1 + l.gst / 100)), base_cost: l.cost, gst_rate: l.gst, gst_amount: r2(l.qty * l.cost * l.gst / 100),
+          unit_price: r2(l.cost * (1 + l.gst / 100)), base_cost: l.cost, gst_rate: l.gst, hsn_code: l.hsn, gst_amount: r2(l.qty * l.cost * l.gst / 100),
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;
     });
     return { msg: `Purchase of ₹${total}${gstAmt > 0 ? ` (₹${taxable} + GST ₹${gstAmt})` : ''} recorded as an expense${credit ? ` on credit (due ${due})` : ''} and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
