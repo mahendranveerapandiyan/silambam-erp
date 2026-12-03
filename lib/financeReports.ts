@@ -70,9 +70,44 @@ export async function supplierSummary(enterpriseId: string, from: string, to: st
     foot: ['Total', ...[1, 2, 3, 4, 5, 6].map((i) => r2(body.reduce((t, r) => t + Number(r[i]), 0)))] }];
 }
 
+/** GST paid on purchase bills: by month (less GST on returns), by rate and by supplier. */
+export async function gstSummary(enterpriseId: string, from: string, to: string, bu: string | null): Promise<Table[]> {
+  const buF = bu ? sql`and f.business_unit_id = ${bu}` : sql``;
+  const months = monthsBetween(from, to);
+  const bills = await sql`select to_char(f.txn_date, 'YYYY-MM') m, count(*)::int n, sum(coalesce(f.taxable_amount, f.amount)) taxable, sum(coalesce(f.cgst_amount, 0)) cgst,
+      sum(coalesce(f.sgst_amount, 0)) sgst, sum(coalesce(f.igst_amount, 0)) igst, sum(f.amount) total
+    from finance_txn f where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and f.txn_date between ${from} and ${to} ${buF} group by 1`;
+  // GST on items sent back: the return value includes GST at the rate of the purchase line
+  const rets = await sql`select to_char(r.return_date, 'YYYY-MM') m, sum(l.quantity * l.unit_cost - l.quantity * l.unit_cost / (1 + coalesce(pl.gst_rate, 0) / 100)) gst
+    from purchase_return r join purchase_return_line l on l.return_id = r.id join finance_txn f on f.id = r.purchase_txn_id
+    left join lateral (select gst_rate from stock_txn t where t.finance_txn_id = f.id and t.item_id = l.item_id and t.txn_type_code = 'RECEIPT' limit 1) pl on true
+    where r.enterprise_id = ${enterpriseId} and r.return_date between ${from} and ${to} ${buF} group by 1`;
+  const byMonth = months.map((m) => {
+    const b = bills.find((x) => x.m === m), rg = Number(rets.find((x) => x.m === m)?.gst ?? 0);
+    const gst = Number(b?.cgst ?? 0) + Number(b?.sgst ?? 0) + Number(b?.igst ?? 0);
+    return [monthLabel(m), b?.n ?? 0, r2(b?.taxable), r2(b?.cgst), r2(b?.sgst), r2(b?.igst), r2(gst), r2(-rg), r2(gst - rg), r2(b?.total)];
+  }).filter((r) => r[1] !== 0 || r[7] !== 0);
+  const sumCol = (rows: (string | number)[][], i: number) => r2(rows.reduce((t, r) => t + Number(r[i]), 0));
+  const t1: Table = { title: 'GST on purchases by month', head: ['Month', 'Bills', 'Taxable value', 'CGST', 'SGST', 'IGST', 'GST on bills', 'GST on returns', 'Net GST', 'Bill total'],
+    rows: byMonth, money: [2, 3, 4, 5, 6, 7, 8, 9], foot: ['Total', byMonth.reduce((t, r) => t + Number(r[1]), 0), ...[2, 3, 4, 5, 6, 7, 8, 9].map((i) => sumCol(byMonth, i))] };
+  const rates = await sql`select coalesce(t.gst_rate, 0) rate, sum(t.quantity * coalesce(t.base_cost, t.unit_price)) taxable, sum(coalesce(t.gst_amount, 0)) gst
+    from stock_txn t join finance_txn f on f.id = t.finance_txn_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and t.txn_type_code = 'RECEIPT'
+      and f.txn_date between ${from} and ${to} ${buF} group by 1 order by 1`;
+  const rRows = rates.map((r) => [`${Number(r.rate)}%`, r2(r.taxable), r2(r.gst), r2(Number(r.taxable) + Number(r.gst))]);
+  const t2: Table = { title: 'By GST rate', head: ['Rate', 'Taxable value', 'GST', 'Total'], rows: rRows, money: [1, 2, 3], foot: ['Total', sumCol(rRows, 1), sumCol(rRows, 2), sumCol(rRows, 3)] };
+  const sups = await sql`select coalesce(s.name, f.supplier_name, 'No supplier') name, s.gstin, count(*)::int n, sum(coalesce(f.taxable_amount, f.amount)) taxable,
+      sum(coalesce(f.cgst_amount, 0) + coalesce(f.sgst_amount, 0) + coalesce(f.igst_amount, 0)) gst, sum(f.amount) total
+    from finance_txn f left join supplier s on s.id = f.supplier_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and f.txn_date between ${from} and ${to} ${buF}
+    group by 1, 2 order by gst desc, 1`;
+  const sRows = sups.map((s) => [String(s.name), s.gstin ?? '—', s.n, r2(s.taxable), r2(s.gst), r2(s.total)]);
+  const t3: Table = { title: 'By supplier', head: ['Supplier', 'GSTIN', 'Bills', 'Taxable value', 'GST', 'Total'], rows: sRows, money: [3, 4, 5], foot: ['Total', '', sRows.reduce((t, r) => t + Number(r[2]), 0), sumCol(sRows, 3), sumCol(sRows, 4), sumCol(sRows, 5)] };
+  return [t1, t2, t3];
+}
+
 export async function buildReport(tab: string, enterpriseId: string, from: string, to: string, bu: string | null) {
   if (tab === 'stock') return stockValuation(enterpriseId, bu);
   if (tab === 'suppliers') return supplierSummary(enterpriseId, from, to, bu);
+  if (tab === 'gst') return gstSummary(enterpriseId, from, to, bu);
   return profitAndLoss(enterpriseId, from, to, bu);
 }
 

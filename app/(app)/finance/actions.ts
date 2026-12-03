@@ -93,15 +93,22 @@ export async function savePurchase(fd: FormData) {
       due = addDays(billDate, Number(sd?.credit_days ?? 0));
     }
     const g = (k: string) => fd.getAll(k).map(String);
-    const [items, qtys, costs, names, cats, sales, prices] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price')];
-    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
+    const [items, qtys, costs, names, cats, sales, prices, gsts] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price'), g('p_gst')];
+    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), gst: Number(gsts[i] || 0), name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
     if (!lines.length) throw new Error('Add at least one item');
     for (const l of lines) {
       if (!(l.qty > 0) || !Number.isInteger(l.qty)) throw new Error('Every line needs a whole quantity of 1 or more');
       if (!(l.cost >= 0)) throw new Error('Unit cost cannot be negative');
       if (l.item === 'NEW' && (!l.name || !l.cat)) throw new Error('A new item needs a name and a category');
+      if (![0, 5, 12, 18, 28].includes(l.gst)) throw new Error('GST rate must be 0, 5, 12, 18 or 28%');
     }
-    const total = Math.round(lines.reduce((t, l) => t + l.qty * l.cost, 0) * 100) / 100;
+    // GST: per line on the cost before GST; the bill total includes it
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const taxable = r2(lines.reduce((t, l) => t + l.qty * l.cost, 0));
+    const gstAmt = r2(lines.reduce((t, l) => t + r2(l.qty * l.cost * l.gst / 100), 0));
+    const igst = o.gst_type === 'IGST';
+    const cgst = igst ? 0 : r2(gstAmt / 2), sgst = igst ? 0 : r2(gstAmt - cgst);
+    const total = r2(taxable + gstAmt);
     if (!(total > 0)) throw new Error('The purchase total must be more than 0');
     const auto = (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
     const created: string[] = [];
@@ -124,13 +131,15 @@ export async function savePurchase(fd: FormData) {
       }
       const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
         amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due, bill_date: billDate,
+        taxable_amount: taxable, gst_type: gstAmt > 0 ? (igst ? 'IGST' : 'CGST_SGST') : null, cgst_amount: cgst, sgst_amount: sgst, igst_amount: igst ? gstAmt : 0,
         description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;
       await saveBill(tx, u.enterpriseId, u.username, bill, { financeTxnId: String(f.id) });
       for (const { id, l } of ids)
-        await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'RECEIPT', quantity: l.qty, unit_price: l.cost,
+        await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'RECEIPT', quantity: l.qty,
+          unit_price: r2(l.cost * (1 + l.gst / 100)), base_cost: l.cost, gst_rate: l.gst, gst_amount: r2(l.qty * l.cost * l.gst / 100),
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;
     });
-    return { msg: `Purchase of ₹${total} recorded as an expense${credit ? ` on credit (due ${due})` : ''} and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
+    return { msg: `Purchase of ₹${total}${gstAmt > 0 ? ` (₹${taxable} + GST ₹${gstAmt})` : ''} recorded as an expense${credit ? ` on credit (due ${due})` : ''} and ${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
   });
 }
 

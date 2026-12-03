@@ -8,7 +8,7 @@ import { PageHeader, Select, Empty, type SP, s } from '@/components/ui';
 import { AutoSubmit, PrintButton } from '@/components/client';
 import { PeriodFilter } from '@/components/PeriodFilter';
 
-const TABS: [string, string][] = [['pnl', 'Profit & Loss'], ['stock', 'Stock Valuation'], ['suppliers', 'Suppliers']];
+const TABS: [string, string][] = [['pnl', 'Profit & Loss'], ['stock', 'Stock Valuation'], ['suppliers', 'Suppliers'], ['gst', 'GST on Purchases']];
 
 /** Financial statements with Excel (CSV) export and print / PDF. */
 export default async function Statements({ searchParams }: { searchParams: SP }) {
