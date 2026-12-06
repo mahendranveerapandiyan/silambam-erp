@@ -95,14 +95,22 @@ export async function savePurchase(fd: FormData) {
     }
     const g = (k: string) => fd.getAll(k).map(String);
     const [items, qtys, costs, names, cats, sales, prices, gsts] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price'), g('p_gst')];
-    const hsns = g('p_hsn'), svcDesc = g('p_svc_desc');
-    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), gst: Number(gsts[i] || 0), hsn: (hsns[i] ?? '').trim() || null, svc: item.startsWith('SVC:') ? item.slice(4) : null, svcDesc: (svcDesc[i] ?? '').trim() || null, name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
-    if (!lines.length) throw new Error('Add at least one item');
+    const hsns = g('p_hsn');
+    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), cost: Number(costs[i]), gst: Number(gsts[i] || 0), hsn: (hsns[i] ?? '').trim() || null, svc: null as string | null, svcDesc: null as string | null, name: names[i]?.trim(), cat: cats[i], sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0) })).filter((l) => l.item);
+    // typed service / charge lines (delivery, packing, labour …): no stock
+    const [sd, ss, sq, sa, sg] = [g('s_desc'), g('s_sac'), g('s_qty'), g('s_amount'), g('s_gst')];
+    for (const [i, d] of sd.entries()) {
+      const desc = d.trim();
+      if (!desc && !Number(sa[i])) continue;
+      if (!desc) throw new Error('Every service / charge needs a description');
+      lines.push({ item: 'SERVICE', qty: Number(sq[i] || 1), cost: Number(sa[i] || 0), gst: Number(sg[i] || 0), hsn: (ss[i] ?? '').trim() || null, svc: 'SERVICE', svcDesc: desc,
+        name: '', cat: '', sale: 'Y', price: 0 });
+    }
+    if (!lines.length) throw new Error('Add at least one item or service');
     for (const l of lines) {
       if (!(l.qty > 0) || !Number.isInteger(l.qty)) throw new Error('Every line needs a whole quantity of 1 or more');
       if (!(l.cost >= 0)) throw new Error('Unit cost cannot be negative');
       if (l.item === 'NEW' && (!l.name || !l.cat)) throw new Error('A new item needs a name and a category');
-      if (l.svc === 'OTHER' && !l.svcDesc) throw new Error('Describe the "Other charge" line');
       if (![0, 5, 12, 18, 28].includes(l.gst)) throw new Error('GST rate must be 0, 5, 12, 18 or 28%');
       if (l.hsn && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(l.hsn)) throw new Error(`HSN / SAC code ${l.hsn} should be 4, 6 or 8 digits`);
     }
@@ -117,8 +125,6 @@ export async function savePurchase(fd: FormData) {
     const auto = (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
     const created: string[] = [];
     const goods = lines.filter((l) => !l.svc), services = lines.filter((l) => l.svc);
-    const svcNames = services.length ? Object.fromEntries((await sql`select lookup_code, meaning from lookup_value where lookup_type = 'PURCHASE_CHARGE' and lookup_code in ${sql(services.map((l) => l.svc!))}`).map((r) => [r.lookup_code, r.meaning])) : {};
-    if (services.some((l) => !svcNames[l.svc!])) throw new Error('Unknown service / charge type – refresh the page');
     await sql.begin(async (tx) => {
       const desc: string[] = [];
       const ids: { id: string; l: (typeof lines)[number] }[] = [];
@@ -137,7 +143,7 @@ export async function savePurchase(fd: FormData) {
         desc.push(`${it.name}${it.size_label ? ` ${it.size_label}` : ''} × ${l.qty}`);
         ids.push({ id, l });
       }
-      for (const l of services) desc.push(`${l.svcDesc ?? svcNames[l.svc!]}${l.qty > 1 ? ` × ${l.qty}` : ''}`);
+      for (const l of services) desc.push(`${l.svcDesc}${l.qty > 1 ? ` × ${l.qty}` : ''}`);
       const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
         amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due, bill_date: billDate,
         taxable_amount: taxable, gst_type: gstAmt > 0 ? (igst ? 'IGST' : 'CGST_SGST') : null, cgst_amount: cgst, sgst_amount: sgst, igst_amount: igst ? gstAmt : 0,
@@ -148,7 +154,7 @@ export async function savePurchase(fd: FormData) {
           unit_price: r2(l.cost * (1 + l.gst / 100)), base_cost: l.cost, gst_rate: l.gst, hsn_code: l.hsn, gst_amount: r2(l.qty * l.cost * l.gst / 100),
           reference: o.reference ?? 'Purchase', remarks: o.supplier_name ? `Purchased from ${o.supplier_name}` : 'Purchase', finance_txn_id: f.id, created_by: u.username })}`;
       for (const [i, l] of services.entries())
-        await tx`insert into purchase_charge_line ${tx({ finance_txn_id: f.id, charge_code: l.svc, description: l.svcDesc, sac_code: l.hsn, quantity: l.qty, unit_amount: l.cost,
+        await tx`insert into purchase_charge_line ${tx({ finance_txn_id: f.id, charge_code: 'SERVICE', description: l.svcDesc, sac_code: l.hsn, quantity: l.qty, unit_amount: l.cost,
           gst_rate: l.gst, gst_amount: r2(l.qty * l.cost * l.gst / 100), seq: i + 1 })}`;
     });
     return { msg: `Purchase of ₹${total}${gstAmt > 0 ? ` (₹${taxable} + GST ₹${gstAmt})` : ''} recorded as an expense${credit ? ` on credit (due ${due})` : ''}${goods.length ? ` and ${goods.reduce((t, l) => t + l.qty, 0)} item(s) added to stock` : ''}${services.length ? ` (incl. ${services.length} service / charge line(s), not stock)` : ''}.${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };

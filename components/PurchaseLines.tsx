@@ -9,14 +9,19 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Lines of an inventory purchase: item (existing or new), quantity, cost before GST and GST rate; taxable, GST and total. */
-export function PurchaseLines({ items, categories, charges = [] }: { items: Item[]; categories: Opt[]; charges?: { value: string; label: string; sac: string }[] }) {
+export function PurchaseLines({ items, categories }: { items: Item[]; categories: Opt[] }) {
   const [rows, setRows] = useState([{ k: 1, item: '', qty: 1, cost: 0, gst: 0, hsn: '' }]);
   const [type, setType] = useState('CGST_SGST');
+  // services / charges (delivery, packing, labour …): typed in, part of the bill, not stock
+  const [svcs, setSvcs] = useState<{ k: number; qty: number; amt: number; gst: number }[]>([]);
+  const setSvc = (k: number, patch: Partial<(typeof svcs)[number]>) => setSvcs(svcs.map((r) => (r.k === k ? { ...r, ...patch } : r)));
+  const sTaxable = (r: (typeof svcs)[number]) => r2((Number(r.qty) || 0) * (Number(r.amt) || 0));
+  const sTax = (r: (typeof svcs)[number]) => r2(sTaxable(r) * (Number(r.gst) || 0) / 100);
   const set = (k: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.k === k ? { ...r, ...patch } : r)));
   const taxable = (r: (typeof rows)[number]) => r2((Number(r.qty) || 0) * (Number(r.cost) || 0));
   const lineTax = (r: (typeof rows)[number]) => r2(taxable(r) * (Number(r.gst) || 0) / 100);
-  const tTaxable = r2(rows.reduce((t, r) => t + taxable(r), 0));
-  const tGst = r2(rows.reduce((t, r) => t + lineTax(r), 0));
+  const tTaxable = r2(rows.reduce((t, r) => t + taxable(r), 0) + svcs.reduce((t, r) => t + sTaxable(r), 0));
+  const tGst = r2(rows.reduce((t, r) => t + lineTax(r), 0) + svcs.reduce((t, r) => t + sTax(r), 0));
   const half = r2(tGst / 2);
   const tax = type === 'IGST' ? 'IGST' : 'CGST + SGST';
   return (
@@ -32,27 +37,21 @@ export function PurchaseLines({ items, categories, charges = [] }: { items: Item
         <div key={r.k} className="rounded-md border border-slate-200 p-2" data-purchase-line>
           <div className="grid items-end gap-2 sm:grid-cols-12">
             <label className="sm:col-span-3"><span className="label">Item *</span>
-              <select name="p_item" value={r.item} required className="input" aria-label={`Item ${i + 1}`}
-                onChange={(e) => { const v = e.target.value; const it = items.find((x) => x.value === v); const ch = charges.find((x) => `SVC:${x.value}` === v);
-                  set(r.k, ch ? { item: v, qty: 1, hsn: ch.sac } : { item: v, cost: it ? it.cost : r.cost, gst: it ? it.gst : r.gst, hsn: it ? it.hsn : '' }); }}>
+              <select name="p_item" value={r.item} required={!svcs.length} className="input" aria-label={`Item ${i + 1}`}
+                onChange={(e) => { const v = e.target.value; const it = items.find((x) => x.value === v); set(r.k, { item: v, cost: it ? it.cost : r.cost, gst: it ? it.gst : r.gst, hsn: it ? it.hsn : '' }); }}>
                 <option value="">Select item…</option>
                 <option value="NEW">+ New item (adds it to Inventory)</option>
-                <optgroup label="Stock items">{items.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</optgroup>
-                {charges.length > 0 && <optgroup label="Services / charges – not added to stock">{charges.map((x) => <option key={x.value} value={`SVC:${x.value}`}>{x.label}</option>)}</optgroup>}
-              </select>{r.item.startsWith('SVC:') && <span className="mt-0.5 block text-xs text-amber-700">Service – part of the bill, not added to stock</span>}</label>
-            <label className="sm:col-span-1"><span className="label">{r.item.startsWith('SVC:') ? 'SAC' : 'HSN / SAC'}</span><input name="p_hsn" value={r.hsn} maxLength={8} inputMode="numeric" className="input font-mono" aria-label={`HSN ${i + 1}`} onChange={(e) => set(r.k, { hsn: e.target.value.replace(/\D/g, '') })} /></label>
+                {items.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+              </select></label>
+            <label className="sm:col-span-1"><span className="label">HSN / SAC</span><input name="p_hsn" value={r.hsn} maxLength={8} inputMode="numeric" className="input font-mono" aria-label={`HSN ${i + 1}`} onChange={(e) => set(r.k, { hsn: e.target.value.replace(/\D/g, '') })} /></label>
             <label className="sm:col-span-1"><span className="label">Qty *</span><input name="p_qty" type="number" min={1} step={1} value={r.qty} required className="input" onChange={(e) => set(r.k, { qty: Number(e.target.value) })} /></label>
-            <label className="sm:col-span-2"><span className="label" data-cost-heading>{r.item.startsWith('SVC:') ? 'Amount' : 'Unit cost'} (before {tax}) *</span><input name="p_cost" type="number" min={0} step="0.01" value={r.cost} required className="input" onChange={(e) => set(r.k, { cost: Number(e.target.value) })} /></label>
+            <label className="sm:col-span-2"><span className="label" data-cost-heading>Unit cost (before {tax}) *</span><input name="p_cost" type="number" min={0} step="0.01" value={r.cost} required className="input" onChange={(e) => set(r.k, { cost: Number(e.target.value) })} /></label>
             <label className="sm:col-span-1"><span className="label" data-rate-heading>{tax} %</span>
               <select name="p_gst" value={r.gst} className="input" aria-label={`${tax} rate ${i + 1}`} onChange={(e) => set(r.k, { gst: Number(e.target.value) })}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
             <div className="text-right text-sm sm:col-span-3" data-line-amount>
               <div>{inr(taxable(r))}</div>{lineTax(r) > 0 && <div className="text-xs text-slate-500">+ {tax} {inr(lineTax(r))} = <b>{inr(taxable(r) + lineTax(r))}</b></div>}
             </div>
             <div className="sm:col-span-1">{rows.length > 1 && <button type="button" className="btn btn-sm" aria-label="Remove line" onClick={() => setRows(rows.filter((x) => x.k !== r.k))}>✕</button>}</div>
-          </div>
-          {/* service description – always posted so every line keeps the same field positions */}
-          <div className={`mt-2 ${r.item.startsWith('SVC:') ? '' : 'hidden'}`}>
-            <label className="block"><span className="label">Description{r.item === 'SVC:OTHER' ? ' *' : ''}</span><input name="p_svc_desc" required={r.item === 'SVC:OTHER'} className="input" placeholder="e.g. Transport from Sivakasi, 2 trips" /></label>
           </div>
           {/* new item details – always posted so every line keeps the same field positions */}
           <div className={`mt-2 grid gap-2 rounded bg-sky-50 p-2 sm:grid-cols-4 ${r.item === 'NEW' ? '' : 'hidden'}`}>
@@ -63,8 +62,28 @@ export function PurchaseLines({ items, categories, charges = [] }: { items: Item
           </div>
         </div>
       ))}</div>
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-        <button type="button" className="btn btn-sm" onClick={() => setRows([...rows, { k: Math.max(...rows.map((x) => x.k)) + 1, item: '', qty: 1, cost: 0, gst: rows[rows.length - 1]?.gst ?? 0, hsn: '' }])}>+ Add another item</button>
+      <button type="button" className="btn btn-sm mt-2" onClick={() => setRows([...rows, { k: Math.max(...rows.map((x) => x.k)) + 1, item: '', qty: 1, cost: 0, gst: rows[rows.length - 1]?.gst ?? 0, hsn: '' }])}>+ Add another item</button>
+
+      <div className="mt-4 rounded-md border border-amber-200 bg-amber-50/40 p-2" data-services>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-semibold">Services / charges <span className="font-normal text-slate-500">– delivery, packing, labour …; part of the bill, not added to stock</span></span>
+          <button type="button" className="btn btn-sm" onClick={() => setSvcs([...svcs, { k: Date.now(), qty: 1, amt: 0, gst: svcs[svcs.length - 1]?.gst ?? 18 }])}>+ Add service / charge</button>
+        </div>
+        {svcs.map((r, i) => (
+          <div key={r.k} className="grid items-end gap-2 border-t border-amber-100 py-2 sm:grid-cols-12" data-service-line>
+            <label className="sm:col-span-4"><span className="label">Description *</span><input name="s_desc" required className="input" placeholder="e.g. Delivery charges from Sivakasi" aria-label={`Service ${i + 1} description`} /></label>
+            <label className="sm:col-span-1"><span className="label">SAC</span><input name="s_sac" maxLength={8} inputMode="numeric" className="input font-mono" aria-label={`Service ${i + 1} SAC`} /></label>
+            <label className="sm:col-span-1"><span className="label">Qty *</span><input name="s_qty" type="number" min={1} step={1} value={r.qty} required className="input" onChange={(e) => setSvc(r.k, { qty: Number(e.target.value) })} /></label>
+            <label className="sm:col-span-2"><span className="label" data-svc-heading>Amount (before {tax}) *</span><input name="s_amount" type="number" min={0} step="0.01" value={r.amt} required className="input" onChange={(e) => setSvc(r.k, { amt: Number(e.target.value) })} /></label>
+            <label className="sm:col-span-1"><span className="label">{tax} %</span>
+              <select name="s_gst" value={r.gst} className="input" aria-label={`Service ${i + 1} rate`} onChange={(e) => setSvc(r.k, { gst: Number(e.target.value) })}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
+            <div className="text-right text-sm sm:col-span-2" data-line-amount><div>{inr(sTaxable(r))}</div>{sTax(r) > 0 && <div className="text-xs text-slate-500">+ {tax} {inr(sTax(r))} = <b>{inr(sTaxable(r) + sTax(r))}</b></div>}</div>
+            <div className="sm:col-span-1"><button type="button" className="btn btn-sm" aria-label="Remove service" onClick={() => setSvcs(svcs.filter((x) => x.k !== r.k))}>✕</button></div>
+          </div>))}
+        {!svcs.length && <p className="text-xs text-slate-500">None on this bill.</p>}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-start justify-end gap-3">
         <div className="min-w-[18rem] rounded-md border border-slate-200 p-2 text-sm" data-purchase-total>
           <div className="flex justify-between"><span>Taxable value</span><span>{inr(tTaxable)}</span></div>
           {type === 'CGST_SGST'
