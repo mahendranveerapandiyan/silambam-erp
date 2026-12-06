@@ -230,3 +230,46 @@ export async function setFinanceLock(fd: FormData) {
     return { msg: `Finance is locked up to ${until}.` };
   });
 }
+
+/** Old / opening stock: items already in the store added to stock – no bill, supplier, GST or Finance entry. */
+export async function saveOldStock(fd: FormData) {
+  const u = await requirePriv('CD_FINANCE_TXN_PRV', 'WRITE');
+  await act(backOf(fd, '/finance/purchase?mode=old'), async () => {
+    const o = formObj(fd);
+    const date = o.txn_date ?? todayISO();
+    if (date > todayISO()) throw new Error('The date cannot be in the future');
+    if (!o.business_unit_id) throw new Error('Choose the business unit that holds the stock');
+    const [bu] = await sql`select 1 from business_unit where id = ${o.business_unit_id} and enterprise_id = ${u.enterpriseId}`;
+    if (!bu) throw new Error('Business unit not found');
+    const g = (k: string) => fd.getAll(k).map(String);
+    const [items, qtys, costs, names, cats, sales, prices, hsns] = [g('p_item'), g('p_qty'), g('p_cost'), g('p_new_name'), g('p_new_cat'), g('p_new_sale'), g('p_new_price'), g('p_hsn')];
+    const lines = items.map((item, i) => ({ item, qty: Number(qtys[i]), value: costs[i] === '' || costs[i] === undefined ? null : Number(costs[i]), name: names[i]?.trim(), cat: cats[i],
+      sale: sales[i] === 'N' ? 'N' : 'Y', price: Number(prices[i] || 0), hsn: (hsns[i] ?? '').trim() || null })).filter((l) => l.item);
+    if (!lines.length) throw new Error('Add at least one item');
+    for (const l of lines) {
+      if (!(l.qty > 0) || !Number.isInteger(l.qty)) throw new Error('Every line needs a whole quantity of 1 or more');
+      if (l.value !== null && !(l.value >= 0)) throw new Error('Value per unit cannot be negative');
+      if (l.item === 'NEW' && (!l.name || !l.cat)) throw new Error('A new item needs a name and a category');
+      if (l.hsn && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(l.hsn)) throw new Error(`HSN / SAC code ${l.hsn} should be 4, 6 or 8 digits`);
+    }
+    const auto = (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
+    const created: string[] = [];
+    await sql.begin(async (tx) => {
+      for (const l of lines) {
+        let id = l.item;
+        if (l.item === 'NEW') {
+          const code = auto ? (await takeCode(tx, u.enterpriseId, 'items'))! : `O${Date.now().toString(36).toUpperCase()}${created.length}`;
+          const [it] = await tx`insert into item ${tx({ enterprise_id: u.enterpriseId, code, name: l.name!, category_code: l.cat, uom_code: 'EA', unit_price: l.price, reorder_level: 0, for_sale_flag: l.sale, hsn_code: l.hsn, created_by: u.username })} returning id`;
+          id = String(it.id); created.push(`${l.name} (${code})`);
+        } else {
+          const [it] = await tx`select id from item where id = ${l.item} and enterprise_id = ${u.enterpriseId}`;
+          if (!it) throw new Error('Item not found – refresh the page');
+          if (l.hsn) await tx`update item set hsn_code = ${l.hsn} where id = ${l.item} and hsn_code is null`;
+        }
+        await tx`insert into stock_txn ${tx({ item_id: id, business_unit_id: o.business_unit_id, txn_date: date, txn_type_code: 'OPENING', quantity: l.qty, unit_price: l.value && l.value > 0 ? l.value : null,
+          hsn_code: l.hsn, reference: 'Old stock', remarks: o.description ?? 'Old stock addition', created_by: u.username })}`;
+      }
+    });
+    return { msg: `${lines.reduce((t, l) => t + l.qty, 0)} item(s) added to stock as old stock (no purchase recorded).${created.length ? ` New item(s) in Inventory: ${created.join(', ')}.` : ''}` };
+  });
+}

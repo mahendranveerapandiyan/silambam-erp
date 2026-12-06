@@ -191,7 +191,7 @@ export async function deleteItem(id: string, fd: FormData) {
     const [it] = await sql`select * from item where id = ${id} and enterprise_id = ${u.enterpriseId}`;
     if (!it) throw new Error('Item not found');
     const [use] = await sql`select
-        (select count(*) from stock_txn where item_id = ${id} and txn_type_code not in ('RECEIPT', 'ADJUSTMENT', 'RETURN'))::int moves,
+        (select count(*) from stock_txn where item_id = ${id} and txn_type_code not in ('RECEIPT', 'ADJUSTMENT', 'RETURN', 'OPENING'))::int moves,
         (select count(*) from stock_txn where item_id = ${id} and finance_txn_id is not null)::int bought,
         (select count(*) from item_request_line where item_id = ${id})::int requests`;
     const why = [use.moves && `${use.moves} sale / hand-over record(s)`, use.requests && `${use.requests} item request(s)`, use.bought && `${use.bought} purchase line(s) in Finance`].filter(Boolean);

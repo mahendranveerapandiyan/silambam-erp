@@ -44,7 +44,7 @@ export async function profitAndLoss(enterpriseId: string, from: string, to: stri
 /** Stock on hand at cost (latest purchase cost, else the item price) per business unit. */
 export async function stockValuation(enterpriseId: string, bu: string | null): Promise<Table[]> {
   const rows = await sql`select ${buName(sql`s.business_unit_id`)} bu, i.code, i.name, i.size_label, s.q,
-      coalesce((select t.unit_price from stock_txn t where t.item_id = i.id and t.txn_type_code = 'RECEIPT' and t.unit_price is not null order by t.txn_date desc, t.id desc limit 1), i.unit_price) cost
+      coalesce((select t.unit_price from stock_txn t where t.item_id = i.id and t.txn_type_code in ('RECEIPT', 'OPENING') and t.unit_price is not null order by t.txn_date desc, t.id desc limit 1), i.unit_price) cost
     from (select item_id, business_unit_id, sum(quantity) q from stock_txn group by 1, 2) s join item i on i.id = s.item_id
     where i.enterprise_id = ${enterpriseId} and s.q <> 0 ${bu ? sql`and s.business_unit_id = ${bu}` : sql``} order by 1, i.name`;
   const body = rows.map((r) => [String(r.bu), r.code, `${r.name}${r.size_label ? ` ${r.size_label}` : ''}`, r2(r.q), r2(r.cost), r2(Number(r.q) * Number(r.cost))]);
