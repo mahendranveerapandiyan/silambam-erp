@@ -17,6 +17,7 @@ import { assertStudentEdit, type StudentArea } from '@/lib/controls';
 import { studentChanged } from '@/lib/notifications';
 import { itemsWithStaff } from '@/lib/itemRequests';
 import { hireFacts } from '@/lib/approvalFacts';
+import { readBackground, saveBackground } from '@/lib/background';
 import type { HirePayload } from '@/lib/approvalHandlers';
 
 const dirPriv = (k: PersonKind) => (k === 'STUDENT' ? 'CD_STUDENT_DIRECTORY_PRV' : 'CD_STAFF_DIRECTORY_PRV');
@@ -65,7 +66,7 @@ async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, st
     ? (await sql`select (select name from class_f where id = ${o.class_id} order by effective_start_date desc limit 1) c,
         (select name from section_f where id = ${o.section_id} order by effective_start_date desc limit 1) s`)[0]
     : null;
-  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null };
+  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background };
   const facts = await hireFacts(o);
   const r = await sql.begin((tx) => submitRequest(tx, u, {
     process, payload, facts,
@@ -89,6 +90,7 @@ async function hireExtras(u: SessionUser, kind: PersonKind, o: Record<string, st
     photo: await photoToJpeg(fd.get('photo')),
     attributes: o.existing_person_number ? {} : await parseAttributes(u.enterpriseId, kind, fd),
     loginRoles: fd.getAll('login_roles').map(String),
+    background: await readBackground(fd, kind === 'STUDENT' ? { school: true } : { experience: true, education: true }),
   };
 }
 
@@ -393,5 +395,28 @@ export async function submitAdmissionForm(fd: FormData) {
     const o = formObj(fd);
     const x = await hireExtras(u, 'STUDENT', o, fd);
     return submitHire(u, 'STUDENT', o, x, 'STUDENT_ADMISSION');
+  });
+}
+
+// ------------------------------------------------------------ school / experience / education tabs
+export async function saveBackgroundTab(kind: PersonKind, personId: string, part: 'school' | 'experience' | 'education', fd: FormData) {
+  const u = await requirePriv(dirPriv(kind), 'WRITE');
+  await act(backOf(fd), async () => {
+    await guard(u, kind, personId, await getAsOf());
+    if (kind === 'STUDENT') await assertStudentEdit(u, kind, 'PERSONAL');
+    const b = await readBackground(fd, { [part]: true });
+    await sql.begin((tx) => saveBackground(tx, personId, b, u.username));
+    if (kind === 'STUDENT') await changed(u, kind, personId, 'PERSONAL', 'school details updated');
+    return { msg: `${part === 'school' ? 'School details' : part === 'experience' ? 'Work experience' : 'Education'} saved.` };
+  });
+}
+
+/** Undo Students › Hire as Staff: the staff record goes and the student record is active again. */
+export async function undoHireAsStaff(personId: string, fd: FormData) {
+  const u = await requirePriv('CD_STAFF_HIRE_PRV', 'WRITE');
+  await act(backOf(fd), async () => {
+    const { undoStudentToStaff } = await import('@/lib/studentToStaff');
+    const r = await undoStudentToStaff(u, personId);
+    return { to: `/students/${personId}`, msg: `Hire as staff undone: staff record ${r.staffNumber ?? ''} removed and student ${r.studentNumber} is active again.` };
   });
 }

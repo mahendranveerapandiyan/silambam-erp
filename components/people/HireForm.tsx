@@ -16,6 +16,8 @@ import { AorFields } from './AorFields';
 import { hirePerson, submitAdmissionForm } from '@/app/(app)/people/actions';
 import { userNameRule } from '@/lib/usernames';
 import { UsernamePreview } from '../UsernamePreview';
+import { SchoolFields, ExperienceRows, EducationRows } from './BackgroundFields';
+import { lookupOptions } from '@/lib/lookups';
 
 /**
  * Hire Staff / Add New Student. With `request` (students only) it is the staff
@@ -30,14 +32,27 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
   const previews = await numberPreviews(u.enterpriseId, kind, asOf);
   const watch = await employerWatch(u.enterpriseId, asOf, !stu);
   const staffRule = await userNameRule(u.enterpriseId, 'STAFF');
+  // Students › Hire as Staff: the student's own person record is hired
+  const fromId = !stu && typeof sp.from_student === 'string' ? sp.from_student : null;
+  const [from] = fromId ? await sql`select p.id, p.person_number, a.assignment_number,
+      (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = p.id order by effective_start_date desc limit 1) name
+    from person p join assignment a on a.person_id = p.id and a.assignment_type = 'STUDENT' where p.id = ${fromId} and p.enterprise_id = ${u.enterpriseId}` : [];
+  const [mediums, boards, levels] = await Promise.all(['SCHOOL_MEDIUM', 'EDUCATION_BOARD', 'EDUCATION_LEVEL'].map((t) => lookupOptions(t, asOf)));
   return (
     <div className="max-w-6xl">
-      <PageHeader title={request ? 'Admission Form' : stu ? 'Add New Student' : 'Hire Staff'}
+      <PageHeader title={request ? 'Admission Form' : stu ? 'Add New Student' : from ? `Hire ${from.name} as Staff` : 'Hire Staff'}
         subtitle={request ? 'Fill in the admission – it is sent for approval and the student is admitted once it is approved. Only your own classes are offered.' : undefined}
         actions={<Link href={request ? '/approvals/requests' : stu ? '/students' : '/staff'} className="btn">{request ? 'My Requests' : 'Back'}</Link>} />
       <Flash sp={sp} />
       <form action={request ? submitAdmissionForm : hirePerson.bind(null, kind)} className="space-y-4">
-        <Back to={request ? '/students/admission-form' : stu ? '/students/new' : '/staff/new'} />
+        <Back to={request ? '/students/admission-form' : stu ? '/students/new' : from ? `/staff/new?from_student=${from.id}` : '/staff/new'} />
+        {from && (
+          <div className="card border-sky-300 bg-sky-50 text-sm" data-from-student>
+            <input type="hidden" name="from_student" value={String(from.id)} />
+            Hiring student <b>{from.name}</b> ({from.assignment_number}) as staff. Their personal details, photo and identification are kept. On saving, the student record is
+            <b> withdrawn from the hire date</b> (reason “Joined as staff”). This can be undone from the staff profile while the staff record has no activity.
+          </div>
+        )}
         <div className="card">
           <h2 className="h2">{stu ? 'Admission' : 'Hire'} Details</h2>
           <div className="grid-form">
@@ -51,7 +66,7 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
             {manualPerson && <Field label="Person Number *"><input name="person_number" className="input" /></Field>}
             <Field label="Action Reason"><DatedSelect name="action_reason_code" options={reasons} dateField="hire_date" parentField="action_id" value={stu ? 'NEW_ADMISSION' : 'HIRE'} /></Field>
             <Field label="Existing Person No. (optional)" help={stu ? 'If this person is already in the system (e.g. a staff member\'s record)' : 'e.g. a senior student joining as staff – reuses their personal record'}>
-              <input name="existing_person_number" className="input" placeholder="Leave empty for a new person" />
+              <input name="existing_person_number" defaultValue={from?.person_number ?? ''} readOnly={!!from} className={`input ${from ? 'bg-slate-50' : ''}`} placeholder="Leave empty for a new person" />
             </Field>
           </div>
         </div>
@@ -74,7 +89,7 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
           <p className="muted mb-3">{stu ? 'Optional. Student responsibilities are given for an academic year, with dates inside that year.' : 'Optional. Staff responsibilities are date based.'} The list comes from Configuration › Lookups › {stu ? 'Student' : 'Staff'} Area of Responsibility.</p>
           <AorFields kind={kind} enterpriseId={u.enterpriseId} asOf={asOf} />
         </div>
-        <div className="card">
+        {!from && <><div className="card">
           <h2 className="h2">Personal Details</h2>
           <p className="muted mb-3">Ignored when an existing person number is given.</p>
           <div className="grid-form">
@@ -89,7 +104,27 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
           <details className="mt-3"><summary className="cursor-pointer text-sm font-medium">+ Add a second document (optional)</summary>
             <div className="mt-2 grid gap-3 sm:grid-cols-3 lg:grid-cols-5"><IdentificationFields prefix="id2" asOf={asOf} watch={watch} /></div></details>
           <p className="muted mt-2">Not required when an existing person number is given and that person already has identification.</p>
-        </div>
+        </div></>}
+        {stu ? (
+          <div className="card">
+            <h2 className="h2">School Details</h2>
+            <p className="muted mb-3">The school the student studies in (optional). The percentage is worked out from the marks.</p>
+            <SchoolFields mediums={mediums} boards={boards} />
+          </div>
+        ) : (
+          <>
+            <div className="card">
+              <h2 className="h2">Previous Work Experience</h2>
+              <p className="muted mb-3">Optional – add each earlier job. Years of experience are worked out from the dates.</p>
+              <ExperienceRows />
+            </div>
+            <div className="card">
+              <h2 className="h2">Education</h2>
+              <p className="muted mb-3">From school to college – add each qualification.</p>
+              <EducationRows levels={levels} />
+            </div>
+          </>
+        )}
         {stu ? (
           <>
             <div className="card">

@@ -1,3 +1,6 @@
+import { activeMove } from '@/lib/studentToStaff';
+import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
+import { SchoolFields, ExperienceRows, EducationRows } from './BackgroundFields';
 import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
@@ -20,7 +23,7 @@ import { deleteIncharge } from '@/app/(app)/staff/actions';
 import { rollbackCandidate } from '@/app/(app)/exams/actions';
 import { inchargeClasses } from '@/lib/examAccess';
 import { PersonFields } from './PersonFields';
-import { updatePerson, uploadPhoto, regenerateQr, saveContact, undoAssignment, changeStartDate, deletePerson, saveIdentifier, saveAor } from '@/app/(app)/people/actions';
+import { saveBackgroundTab, undoHireAsStaff, updatePerson, uploadPhoto, regenerateQr, saveContact, undoAssignment, changeStartDate, deletePerson, saveIdentifier, saveAor } from '@/app/(app)/people/actions';
 import { identifiersOf, personEmployerCountry } from '@/lib/identifiers';
 import { IdentificationFields } from './IdentificationFields';
 
@@ -42,12 +45,14 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const L = await lk();
   const stu = kind === 'STUDENT';
   const ctl = await enterpriseControls(u);
+  const move = await activeMove(personId);
+  const [hasStaff] = stu ? await sql`select 1 from assignment where person_id = ${personId} and assignment_type = 'STAFF'` : [];
   const base = stu ? '/students' : '/staff';
   const tab = typeof sp.tab === 'string' ? sp.tab : 'overview';
   const back = here(`${base}/${personId}`, sp);
   const tabs: [string, string][] = stu
-    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
-    : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities']];
+    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['school', 'School Details'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
+    : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['experience', 'Experience'], ['education', 'Education'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities']];
   const contacts = await sql`select * from person_contact where person_id = ${personId} order by primary_flag desc, id`;
   const ids = await identifiersOf(personId);
   const canEdit = can(u, stu ? 'CD_STUDENT_DIRECTORY_PRV' : 'CD_STAFF_DIRECTORY_PRV', 'WRITE');
@@ -67,6 +72,10 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           {canAsg && (a?.system_status_code === 'INACTIVE'
             ? <Link href={`${base}/${personId}/action`} className="btn btn-primary">{stu ? 'Re-admit ▸' : 'Rehire ▸'}</Link>
             : <Link href={`${base}/${personId}/action`} className="btn btn-primary">Actions ▸</Link>)}
+          {stu && !hasStaff && a?.system_status_code !== 'INACTIVE' && can(u, 'CD_STAFF_HIRE_PRV', 'WRITE') && <Link href={`/staff/new?from_student=${personId}`} className="btn">Hire as Staff</Link>}
+          {move && can(u, 'CD_STAFF_HIRE_PRV', 'WRITE') && (
+            <form action={undoHireAsStaff.bind(null, personId)}><Back to={back} />
+              <ConfirmButton className="btn" message={`Undo “Hire as Staff” of ${move.move_date}? The staff record and its staff login are removed and the student record is active again.`}>Undo Hire as Staff</ConfirmButton></form>)}
           {stu && can(u, 'CD_FEE_COLLECT_PRV', 'READ') && (ctl.feesOff ? <span className="btn cursor-not-allowed opacity-50" aria-disabled="true" title={FEES_OFF_NOTE}>Fees</span> : <Link href={`/fees/students/${personId}`} className="btn">Fees</Link>)}
           <Link href={`${base}/${personId}/card`} className="btn">ID Card</Link>
           <Link href={base} className="btn">Back</Link>
@@ -78,6 +87,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       {tab === 'overview' && <Overview />}
       {tab === 'assignment' && <AssignmentHistory />}
       {tab === 'aor' && <Responsibilities />}
+      {(tab === 'school' || tab === 'experience' || tab === 'education') && <BackgroundTab part={tab} />}
       {tab === 'personal' && <Personal />}
       {tab === 'identification' && <Identification />}
       {tab === 'contacts' && <Contacts />}
@@ -446,6 +456,31 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
             <td><Link className="btn btn-sm" href={`/fees/receipt/${r.id}`}>View / Print</Link></td></tr>)}</tbody></table>
         {!receipts.length && <Empty>No receipts yet.</Empty>}
       </div>
+    );
+  }
+
+  /** School details (students), work experience and education (staff). */
+  async function BackgroundTab({ part }: { part: 'school' | 'experience' | 'education' }) {
+    const bg = await loadBackground(personId);
+    const docs = bg.docs.map((d) => ({ id: String(d.id), ref_table: d.ref_table as string, ref_id: String(d.ref_id), doc_kind: d.doc_kind as string, file_name: d.file_name as string | null }));
+    const [mediums, boards, levels] = await Promise.all(['SCHOOL_MEDIUM', 'EDUCATION_BOARD', 'EDUCATION_LEVEL'].map((t) => lookupOptions(t, asOf)));
+    const may = part === 'school' ? canPers : canEdit;
+    const plain = (r: Record<string, any>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString().slice(0, 10) : v === null ? null : typeof v === 'object' ? String(v) : v]));
+    const totalYears = bg.experience.reduce((t, r) => t + yearsBetween(r.from_date, r.to_date), 0);
+    return (
+      <form action={saveBackgroundTab.bind(null, kind, personId, part)} className="card space-y-3">
+        <Back to={`${back.split('?')[0]}?tab=${part}`} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="h2 mb-0">{part === 'school' ? 'School Details' : part === 'experience' ? 'Previous Work Experience' : 'Education'}</h2>
+          {part === 'experience' && <span className="text-sm">Total experience: <b>{yearsLabel(totalYears)}</b></span>}
+        </div>
+        <EditScope canEdit={may}>
+          {part === 'school' && <SchoolFields row={bg.school ? plain(bg.school) : null} mediums={mediums} boards={boards} docs={docs} />}
+          {part === 'experience' && <ExperienceRows rows={bg.experience.map(plain)} docs={docs} />}
+          {part === 'education' && <EducationRows rows={bg.education.map(plain)} levels={levels} docs={docs} />}
+        </EditScope>
+        {may && <button className="btn btn-primary">Save</button>}
+      </form>
     );
   }
 

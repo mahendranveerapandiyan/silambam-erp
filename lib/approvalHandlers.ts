@@ -2,6 +2,7 @@ import 'server-only';
 import type { Tx, Row } from './db';
 import { loadUserById } from './auth';
 import { hireInTx } from './hire';
+import type { Background } from './background';
 import { markApproved, applyExtension, releaseHold, history as itemHistory } from './itemRequests';
 
 /** What completes / cancels each process when its approval ends. */
@@ -14,7 +15,7 @@ export type Handler = {
 };
 
 /** Payload of a hire / admission request: the form, its extra inputs and the photo. */
-export type HirePayload = { o: Record<string, string | null>; attributes: Record<string, unknown>; loginRoles: string[]; photo?: { mime: string; b64: string } | null };
+export type HirePayload = { o: Record<string, string | null>; attributes: Record<string, unknown>; loginRoles: string[]; photo?: { mime: string; b64: string } | null; background?: Background };
 
 const hireHandler = (kind: 'STUDENT' | 'STAFF'): Handler => ({
   async onApprove(tx, req) {
@@ -24,7 +25,7 @@ const hireHandler = (kind: 'STUDENT' | 'STAFF'): Handler => ({
     const p = req.payload as HirePayload;
     const r = await hireInTx(tx, requester, kind, p.o, {
       attributes: p.attributes ?? {}, loginRoles: p.loginRoles ?? [],
-      photo: p.photo ? { mime: p.photo.mime, data: Buffer.from(p.photo.b64, 'base64') } : null,
+      photo: p.photo ? { mime: p.photo.mime, data: Buffer.from(p.photo.b64, 'base64') } : null, background: p.background,
     });
     return { resultRef: r.personId, message: r.msg.trim() };
   },

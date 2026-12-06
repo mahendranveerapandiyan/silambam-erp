@@ -37,7 +37,7 @@ const LOOKUPS = {
     // [code, meaning, tag (STUDENT/STAFF/empty = both), parent action type]
     ['NEW_ADMISSION', 'New Admission', 'STUDENT', 'HIRE'], ['HIRE', 'Hire', 'STAFF', 'HIRE'], ['NEW_JOINER', 'New Joiner', 'STUDENT', 'HIRE'],
     ['GRADE_EXAM_PASSED', 'Grade Exam Passed', 'STUDENT', 'PROMOTION'], ['PERFORMANCE', 'Performance', null, 'PROMOTION'], ['GRADE_CHANGE', 'Grade / Pay Change', 'STAFF', 'PROMOTION'],
-    ['RELOCATION', 'Relocation', null, 'TRANSFER'], ['BATCH_CHANGE', 'Batch Change', 'STUDENT', 'TRANSFER'], ['PERSONAL', 'Personal Reasons', null, 'TERMINATION'],
+    ['RELOCATION', 'Relocation', null, 'TRANSFER'], ['BATCH_CHANGE', 'Batch Change', 'STUDENT', 'TRANSFER'], ['PERSONAL', 'Personal Reasons', null, 'TERMINATION'], ['JOINED_STAFF', 'Joined as staff', 'STUDENT', 'TERMINATION'],
     ['RESIGNATION', 'Resignation', 'STAFF', 'TERMINATION'], ['FEES_DUE', 'Fees Due', 'STUDENT', 'SUSPENSION'], ['DISCIPLINARY', 'Disciplinary', null, 'SUSPENSION'],
     ['REJOINED', 'Rejoined', null, 'REHIRE'], ['RETURN', 'Returned', null, 'REINSTATE'], ['OTHER', 'Other']]],
   SYSTEM_ASSIGNMENT_STATUS: ['System Assignment Status', 'SYSTEM', 'SYSTEM', null, [['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended'], ['INACTIVE', 'Inactive']]],

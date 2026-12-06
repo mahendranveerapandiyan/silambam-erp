@@ -1,5 +1,7 @@
 import 'server-only';
 import { studentAdded } from './notifications';
+import { saveBackground, type Background } from './background';
+import { moveStudentToStaff } from './studentToStaff';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { sql, type Tx } from './db';
@@ -166,7 +168,7 @@ export async function createLogin(tx: Tx, u: SessionUser, username: string, pass
 
 
 /** Inputs that come from the form itself rather than its text fields. */
-export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[] };
+export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[]; background?: Background };
 
 /**
  * The hire / admission, inside the caller's transaction. `u` is the person
@@ -244,7 +246,8 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
         values (${personId}, ${rel}, ${name}, ${o[`${rel.toLowerCase()}_phone`]}, ${o[`${rel.toLowerCase()}_email`]}, ${o[`${rel.toLowerCase()}_occupation`]}, ${rel === (o.primary_contact ?? 'FATHER') ? 'Y' : 'N'}, ${u.username})`;
     }
     // logins
-    const display = [o.first_name, o.last_name].filter(Boolean).join(' ') || anum;
+    const display = [o.first_name, o.last_name].filter(Boolean).join(' ')
+      || (await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${personId} order by effective_start_date desc limit 1`)[0]?.n || anum;
     if (kind === 'STUDENT') {
       if (o.parent_username && o.parent_password) await createLogin(tx, u, o.parent_username, o.parent_password, `Parent of ${display}`, null, ['PARENT'], [personId]);
       if (o.student_login === 'Y') {
@@ -265,7 +268,14 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
       const r = await generateStudentFees(tx, { enterpriseId: u.enterpriseId, personId, assignmentId: a.id, ay, asg: av, joinDate: date, by: u.username });
       msg = ` ${r.created} fee installment(s) have been created.`;
     }
-    msg = `${display} has been ${kind === 'STUDENT' ? 'admitted as student' : 'hired as staff'} ${anum}.${msg}`;
+    if (x.background) await saveBackground(tx, String(personId), x.background, u.username); // school / experience / education
+    // Students › Hire as Staff: the student record is withdrawn from the hire date
+    let moved = '';
+    if (kind === 'STAFF' && o.from_student) {
+      if (String(o.from_student) !== String(personId)) throw new Error('The person number does not belong to the student being hired');
+      moved = await moveStudentToStaff(tx, u, String(personId), date);
+    }
+    msg = `${display} has been ${kind === 'STUDENT' ? 'admitted as student' : 'hired as staff'} ${anum}.${moved ? ` Student record ${moved} is withdrawn from ${date} (joined as staff).` : ''}${msg}`;
     if (kind === 'STUDENT') await studentAdded(tx, u, String(personId), date, display, String(anum));
   return { personId, msg };
 }
