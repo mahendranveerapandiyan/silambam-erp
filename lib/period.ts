@@ -54,3 +54,30 @@ export async function resolvePeriod(enterpriseId: string, sp: Record<string, any
   if (opts.maxDate && date > opts.maxDate) date = opts.maxDate < from ? from : opts.maxDate;
   return { years, ay, months, month, from, to, date };
 }
+
+export type DateRange = { from: string; to: string };
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/**
+ * From / To date filter (replaces the academic year → month selects on attendance and finance
+ * pages). Defaults to the given range; a reversed range is swapped; `max` caps both dates.
+ */
+export function resolveRange(sp: Record<string, any>, def: DateRange, opts: { max?: string } = {}): DateRange {
+  const one = (v: unknown) => (Array.isArray(v) ? v[0] : v);
+  let from = isDate(one(sp.from)) ? one(sp.from) : def.from;
+  let to = isDate(one(sp.to)) ? one(sp.to) : def.to;
+  if (opts.max) { if (to > opts.max) to = opts.max; if (from > opts.max) from = opts.max; }
+  if (from > to) [from, to] = [to, from];
+  return { from, to };
+}
+/** A single day from ?date=, today by default, never after max. */
+export function resolveDay(sp: Record<string, any>, opts: { max?: string } = {}) {
+  const v = Array.isArray(sp.date) ? sp.date[0] : sp.date;
+  let d = isDate(v) ? v : todayISO();
+  if (opts.max && d > opts.max) d = opts.max;
+  return d;
+}
+export const rangeLabel = (r: DateRange) => {
+  const f = (d: string) => `${d.slice(8, 10)}-${MON[Number(d.slice(5, 7)) - 1]}-${d.slice(0, 4)}`;
+  return r.from === r.to ? f(r.from) : `${f(r.from)} to ${f(r.to)}`;
+};

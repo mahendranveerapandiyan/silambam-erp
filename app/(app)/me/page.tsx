@@ -7,6 +7,9 @@ import { fmtDate, fmtDateTime, todayISO, ageOn } from '@/lib/util';
 import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
 import { itemsWithStaff } from '@/lib/itemRequests';
 import { PageHeader, Badge, Empty, STATUS_COLOR } from '@/components/ui';
+import { can } from '@/lib/auth';
+import { openSeparation, periodLabel } from '@/lib/separation';
+import { addDays } from '@/lib/util';
 
 function Info({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div><div className="text-sm">{children || '—'}</div></div>;
@@ -35,11 +38,16 @@ export default async function Me() {
   const totalExp = bg.experience.reduce((t, r) => t + yearsBetween(r.from_date, r.to_date), 0);
   const items = await itemsWithStaff(pid);
   const att = await sql`select * from staff_attendance where person_id = ${pid} order by attendance_date desc limit 31`;
+  const [ab] = await sql`select * from assignment where person_id = ${pid} and assignment_type = 'STAFF'`;
+  const sep = await openSeparation(pid);
   const addr = [p?.address_line1, p?.address_line2, p?.city, p?.postal_code].filter(Boolean).join(', ');
   return (
     <div className="max-w-6xl">
       <PageHeader title={p?.full_name ?? u.displayName} subtitle={<>{a?.assignment_number} · {a?.job_name ?? 'Staff'} · {a?.bu_name}{a && <> · <Badge color={STATUS_COLOR[a.system_status_code]}>{a.status_name}</Badge></>}</>}
-        actions={<Link href="/account" className="btn">Change password</Link>} />
+        actions={<>{can(u, 'CD_RESIGNATION_PRV', 'WRITE') && ab && <Link href="/me/resignation" className="btn">{sep ? 'My Resignation' : 'Resign'}</Link>}<Link href="/account" className="btn">Change password</Link></>} />
+      {sep && <div className={`card mb-4 text-sm ${sep.status_code === 'PENDING' ? 'border-amber-300 bg-amber-50' : 'border-red-200 bg-red-50'}`} data-me-separation>
+        {sep.status_code === 'PENDING' ? <>Your resignation is <b>waiting for approval</b> – last working date asked for {fmtDate(sep.last_working_date)}.</>
+          : <>Your last working date is <b>{fmtDate(sep.last_working_date)}</b> ({sep.separation_type === 'RESIGNATION' ? 'resignation accepted' : 'termination'}); your record is inactive from {fmtDate(addDays(sep.last_working_date, 1))}.</>}</div>}
       <p className="muted -mt-2 mb-4">This is what the school has on record for you. To correct anything, please ask the office.</p>
 
       <div className="mb-4 grid gap-4 md:grid-cols-[16rem_1fr]">
@@ -87,6 +95,8 @@ export default async function Me() {
               <Info label="Manager">{mgr ? (mgr.full_name ? `${mgr.full_name}${mgr.assignment_number ? ` (${mgr.assignment_number})` : ''}` : mgr.position_name) : null}</Info>
               <Info label="Last Action">{a.action_name ? `${a.action_name} · ${fmtDate(a.effective_start_date)}` : null}</Info>
               <Info label="Status">{a.status_name}</Info>
+              <Info label="Probation">{ab?.probation_period ? `${periodLabel(ab.probation_period, ab.probation_unit)}${ab.probation_end_date ? ` – ends ${fmtDate(ab.probation_end_date)}` : ''}` : ab?.probation_end_date ? `ends ${fmtDate(ab.probation_end_date)}` : null}</Info>
+              <Info label="Notice Period">{periodLabel(ab?.notice_period, ab?.notice_unit)}</Info>
             </div>)}
         </Card>
         <div className="space-y-4">

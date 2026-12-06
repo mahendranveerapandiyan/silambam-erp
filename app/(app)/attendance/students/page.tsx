@@ -1,5 +1,5 @@
-import { resolvePeriod } from '@/lib/period';
-import { PeriodFilter } from '@/components/PeriodFilter';
+import { resolveDay } from '@/lib/period';
+import { DayFilter } from '@/components/DateRangeFilter';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { myClasses, studentScopeSql } from '@/lib/scope';
@@ -17,8 +17,7 @@ export default async function StudentAttendance({ searchParams }: { searchParams
   const u = await requirePriv('CD_STUDENT_ATTENDANCE_PRV');
   const sp = await searchParams;
   const range = await markableRange(u, 'STUDENT');
-  const per = await resolvePeriod(u.enterpriseId, sp, { maxDate: range.max });
-  const date = per.date;
+  const date = resolveDay(sp, { max: range.max });
   const classes = await myClasses(u, date);
   const cls = s(sp.cls) ?? (classes.length === 1 ? `${classes[0].class_id}:${classes[0].section_id}` : null);
   const statuses = await lookupOptions('ATTENDANCE_STATUS', date);
@@ -49,7 +48,7 @@ export default async function StudentAttendance({ searchParams }: { searchParams
       <PageHeader title="Student Attendance" subtitle={cls ? `${fmtDate(date)} · ${marked}/${rows.length} marked · ${present} present` : 'Choose a date and class'} />
       <Flash sp={sp} />
       <form className="card mb-4 flex flex-wrap gap-2">
-        <PeriodFilter p={per} day max={range.max} />
+        <DayFilter date={date} max={range.max} />
         <Select name="cls" options={classes.map((c) => ({ value: `${c.class_id}:${c.section_id}`, label: c.label }))} value={cls} empty="Select class / section" className="input max-w-md" />
         <AutoSubmit />
         {training && training.codes.length > 0 && <span className="self-center text-sm text-slate-600">Training days: <b>{training.codes.map((c) => dayNames[c] ?? c).join(', ')}</b></span>}
@@ -57,7 +56,7 @@ export default async function StudentAttendance({ searchParams }: { searchParams
       {blocked && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{blocked}</div>}
       {cls && (
         <form action={saveStudentAttendance} className="card">
-          <Back to={here('/attendance/students', { ay: per.ay?.value ?? '', month: per.month ?? '', date, cls })} />
+          <Back to={here('/attendance/students', { date, cls })} />
           <input type="hidden" name="date" value={date} /><input type="hidden" name="cls" value={cls} />
           <p className="muted mb-3">Students without a saved record are pre-selected as Present. Change anyone absent, then Save. QR scans appear here automatically.</p>
           <div className="overflow-x-auto">

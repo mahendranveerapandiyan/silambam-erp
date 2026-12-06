@@ -1,5 +1,5 @@
-import { resolvePeriod } from '@/lib/period';
-import { PeriodFilter } from '@/components/PeriodFilter';
+import { resolveRange, rangeLabel } from '@/lib/period';
+import { DateRangeFilter } from '@/components/DateRangeFilter';
 import Link from 'next/link';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -9,16 +9,18 @@ import { todayISO, addDays, addMonths } from '@/lib/util';
 import { PageHeader, Select, Empty, type SP, s } from '@/components/ui';
 import { AutoSubmit, PrintButton } from '@/components/client';
 
+const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const COLORS: Record<string, string> = { P: 'bg-green-500', L: 'bg-amber-400', A: 'bg-red-500', LV: 'bg-blue-400', HD: 'bg-yellow-300', H: 'bg-gray-300' };
 
 import { attendanceWeights, trainingDays, dayCode } from '@/lib/attendance';
 export default async function Report({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_ATTENDANCE_REPORT_PRV');
   const sp = await searchParams;
-  const per = await resolvePeriod(u.enterpriseId, sp);
-  const month = per.month!;
-  const start = `${month}-01`;
-  const end = addDays(addMonths(start, 1), -1);
+  const today = todayISO();
+  const r = resolveRange(sp, { from: `${today.slice(0, 7)}-01`, to: addDays(addMonths(`${today.slice(0, 7)}-01`, 1), -1) });
+  // keep the register readable: at most 93 days in one go
+  const start = r.from, end = addDays(start, 92) < r.to ? addDays(start, 92) : r.to;
+  const capped = end !== r.to;
   const classes = await myClasses(u, end);
   const cls = s(sp.cls);
   const days: string[] = [];
@@ -42,16 +44,17 @@ export default async function Report({ searchParams }: { searchParams: SP }) {
   const isTraining = (d: string) => !training || !training.codes.length || training.codes.includes(dayCode(d));
   return (
     <div>
-      <PageHeader title="Attendance Report" subtitle="Monthly class register" actions={<PrintButton />} />
+      <PageHeader title="Attendance Report" subtitle={`Class register · ${rangeLabel({ from: start, to: end })}`} actions={<PrintButton />} />
       <form className="card mb-4 flex flex-wrap gap-2 no-print">
-        <PeriodFilter p={per} />
+        <DateRangeFilter r={{ from: start, to: r.to }} />
         <Select name="cls" options={classes.map((c) => ({ value: `${c.class_id}:${c.section_id}`, label: c.label }))} value={cls} empty="Select class / section" className="input max-w-md" />
         <AutoSubmit />
       </form>
+      {capped && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">The register shows up to 93 days at a time – showing {rangeLabel({ from: start, to: end })}. Choose a later From date for the rest.</div>}
       {cls && (
         <div className="card overflow-x-auto">
           <table className="tbl text-xs">
-            <thead><tr><th>Student</th>{days.map((d) => <th key={d} className={`!px-1 text-center ${isTraining(d) ? '' : 'bg-slate-100 text-slate-400'}`} title={isTraining(d) ? undefined : 'Not a training day'}>{+d.slice(8)}</th>)}<th>P</th><th>A</th><th>%</th></tr></thead>
+            <thead><tr><th>Student</th>{days.map((d) => <th key={d} className={`!px-1 text-center ${isTraining(d) ? '' : 'bg-slate-100 text-slate-400'}`} title={isTraining(d) ? undefined : 'Not a training day'}>{+d.slice(8)}{(d === start || d.endsWith('-01')) && <div className="text-[9px] font-normal">{MONS[+d.slice(5, 7) - 1]}</div>}</th>)}<th>P</th><th>A</th><th>%</th></tr></thead>
             <tbody>{students.map((st) => {
               let p = 0, a = 0, h = 0;
               return (

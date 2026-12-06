@@ -1,4 +1,5 @@
 import 'server-only';
+import { readTerms } from './separation';
 import { studentAdded } from './notifications';
 import { saveBackground, type Background } from './background';
 import { moveStudentToStaff } from './studentToStaff';
@@ -221,8 +222,8 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
     const [taken] = await tx`select a.person_id, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = a.person_id order by effective_start_date desc limit 1) who
       from assignment a where a.enterprise_id = ${u.enterpriseId} and a.assignment_type = ${kind} and upper(a.assignment_number) = upper(${anum})`;
     if (taken) throw new Error(`${kind === 'STUDENT' ? 'Student' : 'Staff'} number ${anum} is already used by ${taken.who ?? 'another person'}. Enter a different number.`);
-    const [a] = await tx`insert into assignment (enterprise_id, person_id, assignment_type, assignment_number, original_start_date, created_by)
-      values (${u.enterpriseId}, ${personId}, ${kind}, ${anum}, ${date}, ${u.username}) returning id`;
+    const terms = kind === 'STAFF' ? readTerms(o, date) : {}; // probation & notice period
+    const [a] = await tx`insert into assignment ${tx({ enterprise_id: u.enterpriseId, person_id: personId, assignment_type: kind, assignment_number: anum, original_start_date: date, ...terms, created_by: u.username })} returning id`;
     if (!av.person_type_id) {
       const [pt] = await tx`select f.id from person_type b join person_type_f f on f.id = b.id and ${date}::date between f.effective_start_date and f.effective_end_date
         where b.enterprise_id = ${u.enterpriseId} and f.person_category = ${kind} order by b.id limit 1`;

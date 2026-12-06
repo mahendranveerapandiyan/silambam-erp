@@ -3,6 +3,8 @@ import type { Tx, Row } from './db';
 import { loadUserById } from './auth';
 import { hireInTx } from './hire';
 import type { Background } from './background';
+import { approveSeparation, closeSeparation } from './separation';
+import { fmtDate } from './util';
 import { markApproved, applyExtension, releaseHold, history as itemHistory } from './itemRequests';
 
 /** What completes / cancels each process when its approval ends. */
@@ -81,10 +83,22 @@ const expenseHandler: Handler = {
       values (${p.entry.enterprise_id}, ${t.id}, ${p.bill.name}, ${p.bill.mime}, ${Buffer.from(p.bill.b64, 'base64')}, ${p.entry.created_by})`;
     return { resultRef: String(t.id), message: `Expense of ₹${p.entry.amount} recorded in Finance` };
   },
-  link: (req) => (req.status_code === 'APPROVED' ? `/finance?month=${String((req.payload as { entry: { txn_date: string } }).entry.txn_date).slice(0, 7)}` : null),
+  link: (req) => (req.status_code === 'APPROVED' ? `/finance?from=${String((req.payload as { entry: { txn_date: string } }).entry.txn_date).slice(0, 10)}&to=${String((req.payload as { entry: { txn_date: string } }).entry.txn_date).slice(0, 10)}` : null),
+};
+
+/** Staff resignation: approval records the Termination action after the last working date. */
+const resignationHandler: Handler = {
+  async onApprove(tx, req, actor) {
+    const s = await approveSeparation(tx, String(req.ref_id), actor);
+    return { resultRef: String(s.person_id), message: `Resignation accepted – last working date ${fmtDate(s.last_working_date)}.` };
+  },
+  onReject: (tx, req, actor) => closeSeparation(tx, String(req.ref_id), 'REJECTED', actor),
+  onWithdraw: (tx, req, actor) => closeSeparation(tx, String(req.ref_id), 'WITHDRAWN', actor),
+  link: (req) => { const pid = (req.payload as { personId?: string } | null)?.personId ?? req.result_ref; return pid ? `/staff/${pid}` : null; },
 };
 
 export const HANDLERS: Record<string, Handler> = {
+  RESIGNATION: resignationHandler,
   EXPENSE: expenseHandler,
   ITEM_PASS_EXTEND: extendHandler,
   ITEM_PURCHASE: itemHandler,

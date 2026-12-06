@@ -17,6 +17,7 @@ import { hirePerson, submitAdmissionForm } from '@/app/(app)/people/actions';
 import { userNameRule } from '@/lib/usernames';
 import { UsernamePreview } from '../UsernamePreview';
 import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
+import { PeriodCalc } from './PeriodCalc';
 import { lookupOptions } from '@/lib/lookups';
 
 /**
@@ -74,6 +75,19 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
           <h2 className="h2">Assignment</h2>
           <div className="grid-form"><AssignmentFields u={u} kind={kind} dateField="hire_date" part="main" /></div>
         </div>
+        {!stu && (
+          <div className="card" data-terms>
+            <h2 className="h2">Probation &amp; Notice Period</h2>
+            <p className="muted mb-3">In days or months. The probation end date is worked out from the hire date (you can change it). The notice period is used to work out the last working date on resignation and termination.</p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <PeriodCalc startName="hire_date" start={asOf} prefix="pb" value={6} unit="MONTHS" periodLabel="Probation Period" endLabel="Probation End Date" endName="pb_end" />
+              <label className="block"><span className="label">Notice Period</span>
+                <div className="flex gap-2"><input type="number" name="nt_value" min={0} max={3650} step={1} defaultValue={30} className="input w-24" aria-label="Notice Period value" />
+                  <select name="nt_unit" defaultValue="DAYS" className="input w-28" aria-label="Notice Period unit"><option value="DAYS">Days</option><option value="MONTHS">Months</option></select></div>
+              </label>
+            </div>
+          </div>
+        )}
         {stu && (
           <div className="card">
             <h2 className="h2">Fees</h2>

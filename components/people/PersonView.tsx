@@ -1,4 +1,8 @@
 import { activeMove } from '@/lib/studentToStaff';
+import { openSeparation, lastSeparation, separationsOf, periodLabel, leavingReasons } from '@/lib/separation';
+import { PeriodCalc } from './PeriodCalc';
+import { saveTerms, editSeparation, rescindSeparation } from '@/app/(app)/staff/separationActions';
+import { addDays } from '@/lib/util';
 import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
 import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
 import { monthEndISO } from '@/lib/util';
@@ -46,13 +50,14 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const stu = kind === 'STUDENT';
   const ctl = await enterpriseControls(u);
   const move = await activeMove(personId);
+  const sep = stu ? null : await openSeparation(personId);
   const [hasStaff] = stu ? await sql`select 1 from assignment where person_id = ${personId} and assignment_type = 'STAFF'` : [];
   const base = stu ? '/students' : '/staff';
   const tab = typeof sp.tab === 'string' ? sp.tab : 'overview';
   const back = here(`${base}/${personId}`, sp);
   const tabs: [string, string][] = stu
     ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['school', 'School Details'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
-    : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['experience', 'Experience'], ['education', 'Education'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities']];
+    : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['experience', 'Experience'], ['education', 'Education'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities'], ['separation', 'Probation & Exit']];
   const contacts = await sql`select * from person_contact where person_id = ${personId} order by primary_flag desc, id`;
   const ids = await identifiersOf(personId);
   const canEdit = can(u, stu ? 'CD_STUDENT_DIRECTORY_PRV' : 'CD_STAFF_DIRECTORY_PRV', 'WRITE');
@@ -72,6 +77,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           {canAsg && (a?.system_status_code === 'INACTIVE'
             ? <Link href={`${base}/${personId}/action`} className="btn btn-primary">{stu ? 'Re-admit ▸' : 'Rehire ▸'}</Link>
             : <Link href={`${base}/${personId}/action`} className="btn btn-primary">Actions ▸</Link>)}
+          {!stu && canAsg && a && a.system_status_code !== 'INACTIVE' && !sep && <Link href={`/staff/${personId}/separation`} className="btn">Terminate</Link>}
           {stu && !hasStaff && a?.system_status_code !== 'INACTIVE' && can(u, 'CD_STAFF_HIRE_PRV', 'WRITE') && <Link href={`/staff/new?from_student=${personId}`} className="btn">Hire as Staff</Link>}
           {move && can(u, 'CD_STAFF_HIRE_PRV', 'WRITE') && (
             <form action={undoHireAsStaff.bind(null, personId)}><Back to={back} />
@@ -84,7 +90,16 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       <Flash sp={sp} />
       <Tabs tabs={tabs} active={tab} base={`${base}/${personId}`} />
 
+      {sep && (
+        <div className={`card mb-4 text-sm ${sep.status_code === 'PENDING' ? 'border-amber-300 bg-amber-50' : 'border-red-200 bg-red-50'}`} data-separation-banner>
+          {sep.status_code === 'PENDING'
+            ? <>📝 <b>Resignation waiting for approval</b> – submitted {fmtDate(sep.notification_date)}, last working date asked for <b>{fmtDate(sep.last_working_date)}</b>{sep.approval_request_id && <> · <Link className="link" href={`/approvals/requests/${sep.approval_request_id}`}>approval</Link></>}</>
+            : <>🚪 <b>{sep.separation_type === 'RESIGNATION' ? 'Resigned' : 'Terminated'}</b> – last working date <b>{fmtDate(sep.last_working_date)}</b>, inactive from {fmtDate(addDays(sep.last_working_date, 1))}{sep.rehire_eligible && <> · rehire recommended: <b>{sep.rehire_eligible === 'Y' ? 'Yes' : 'No'}</b></>}</>}
+          {' '}<Link className="link" href={`/staff/${personId}?tab=separation`}>Details</Link>
+        </div>
+      )}
       {tab === 'overview' && <Overview />}
+      {tab === 'separation' && !stu && <SeparationTab />}
       {tab === 'assignment' && <AssignmentHistory />}
       {tab === 'aor' && <Responsibilities />}
       {(tab === 'school' || tab === 'experience' || tab === 'education') && <BackgroundTab part={tab} />}
@@ -98,6 +113,78 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       {tab === 'classes' && <Classes />}
     </div>
   );
+
+  async function SeparationTab() {
+    const list = await separationsOf(personId);
+    const reasons = await leavingReasons(asOf);
+    const ST: Record<string, [string, string]> = { PENDING: ['Waiting for approval', 'amber'], APPROVED: ['Accepted', 'green'], REJECTED: ['Rejected', 'red'], WITHDRAWN: ['Withdrawn', 'gray'], CANCELLED: ['Cancelled', 'gray'] };
+    const probEnd = ab!.probation_end_date as string | null;
+    return (
+      <div className="space-y-4">
+        <div className="card" data-terms-card>
+          <h2 className="h2">Probation &amp; Notice Period</h2>
+          <div className="mb-3 grid gap-3 sm:grid-cols-4">
+            <Info label="Hire Date">{fmtDate(ab!.original_start_date)}</Info>
+            <Info label="Probation">{periodLabel(ab!.probation_period, ab!.probation_unit)}</Info>
+            <Info label="Probation End Date">{probEnd ? <>{fmtDate(probEnd)} {probEnd < todayISO() ? <Badge color="green">completed</Badge> : <Badge color="amber">on probation</Badge>}</> : null}</Info>
+            <Info label="Notice Period">{periodLabel(ab!.notice_period, ab!.notice_unit)}</Info>
+          </div>
+          {canAsg && (
+            <details><summary className="cursor-pointer text-sm font-medium">Change</summary>
+              <form action={saveTerms.bind(null, personId)} className="mt-2 grid items-end gap-3 sm:grid-cols-4">
+                <Back to={`/staff/${personId}?tab=separation`} />
+                <input type="hidden" name="hire_date" value={ab!.original_start_date} />
+                <PeriodCalc startName="hire_date" start={ab!.original_start_date} prefix="pb" value={ab!.probation_period ?? ''} unit={ab!.probation_unit ?? 'MONTHS'} end={probEnd} periodLabel="Probation Period" endLabel="Probation End Date" endName="pb_end" />
+                <label className="block"><span className="label">Notice Period</span>
+                  <div className="flex gap-2"><input type="number" name="nt_value" min={0} max={3650} defaultValue={ab!.notice_period ?? ''} className="input w-24" aria-label="Notice Period value" />
+                    <select name="nt_unit" defaultValue={ab!.notice_unit ?? 'DAYS'} className="input w-28" aria-label="Notice Period unit"><option value="DAYS">Days</option><option value="MONTHS">Months</option></select></div></label>
+                <button className="btn btn-primary">Save</button>
+              </form>
+            </details>
+          )}
+        </div>
+        <div className="card" data-separations>
+          <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Resignation / Termination</h2>
+            {canAsg && a && a.system_status_code !== 'INACTIVE' && !sep && <Link href={`/staff/${personId}/separation`} className="btn btn-sm">Terminate</Link>}</div>
+          {!list.length && <Empty>No resignation or termination on record.</Empty>}
+          <div className="space-y-3">{list.map((s) => {
+            const live = s.status_code === 'PENDING' || s.status_code === 'APPROVED';
+            return (
+              <div key={s.id} className="rounded-md border border-slate-200 p-3" data-separation={s.status_code}>
+                <div className="mb-2 flex flex-wrap items-center gap-2 font-medium">{s.separation_type === 'RESIGNATION' ? 'Resignation' : 'Termination'} <Badge color={ST[s.status_code][1]}>{ST[s.status_code][0]}</Badge>
+                  {s.approval_request_id && <Link className="link text-xs" href={`/approvals/requests/${s.approval_request_id}`}>approval</Link>}</div>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <Info label="Notification Date">{fmtDate(s.notification_date)}</Info>
+                  <Info label="Notice Period">{periodLabel(s.notice_period, s.notice_unit)}</Info>
+                  <Info label="Last Working Date"><b>{fmtDate(s.last_working_date)}</b>{s.calculated_lwd && s.calculated_lwd !== s.last_working_date && <span className="block text-xs text-slate-500">calculated {fmtDate(s.calculated_lwd)}</span>}</Info>
+                  <Info label="Inactive From">{s.action_date ? fmtDate(s.action_date) : null}</Info>
+                  <Info label="Reason">{L('ACTION_REASON', s.reason_code)}</Info>
+                  <Info label="Rehire Recommendation">{s.rehire_eligible ? (s.rehire_eligible === 'Y' ? 'Yes' : <span className="font-semibold text-red-700">No</span>) : null}</Info>
+                  <Info label="Recorded By">{s.created_by} · {fmtDateTime(s.creation_date)}</Info>
+                  <Info label="Comments">{s.comments}</Info>
+                </div>
+                {live && canAsg && (
+                  <details className="mt-2"><summary className="cursor-pointer text-sm font-medium">Change / cancel</summary>
+                    <form action={editSeparation.bind(null, String(s.id))} className="mt-2 grid items-end gap-3 sm:grid-cols-4">
+                      <Back to={`/staff/${personId}?tab=separation`} />
+                      <label className="block"><span className="label">Last Working Date</span><input type="date" name="last_working_date" defaultValue={s.last_working_date} min={s.notification_date} className="input" /></label>
+                      <label className="block"><span className="label">Reason</span><Select name="reason_code" options={reasons} value={s.reason_code} empty="—" /></label>
+                      <fieldset><span className="label">Rehire Recommendation</span><div className="flex gap-3 pt-2 text-sm">
+                        <label className="flex items-center gap-1"><input type="radio" name="rehire_eligible" value="Y" defaultChecked={s.rehire_eligible === 'Y'} /> Yes</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="rehire_eligible" value="N" defaultChecked={s.rehire_eligible === 'N'} /> No</label></div></fieldset>
+                      <label className="block sm:col-span-4"><span className="label">Comments</span><textarea name="comments" rows={2} defaultValue={s.comments ?? ''} className="input" /></label>
+                      <button className="btn btn-primary">Save</button>
+                    </form>
+                    <form action={rescindSeparation.bind(null, String(s.id))} className="mt-2"><Back to={`/staff/${personId}?tab=separation`} />
+                      <ConfirmButton className="btn btn-sm" message={s.status_code === 'PENDING' ? 'Withdraw this pending resignation?' : 'Cancel this separation? The termination is removed and the staff record is active again.'}>{s.status_code === 'PENDING' ? 'Withdraw resignation' : `Cancel ${s.separation_type === 'RESIGNATION' ? 'resignation' : 'termination'}`}</ConfirmButton></form>
+                  </details>
+                )}
+              </div>);
+          })}</div>
+        </div>
+      </div>
+    );
+  }
 
   async function Overview() {
     let feeBox = null;

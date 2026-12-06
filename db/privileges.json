@@ -21,6 +21,17 @@
   "seq": 20
  },
  {
+  "code": "CD_RESIGNATION_PRV",
+  "name": "Submit my resignation (remove from a role to turn resignation off)",
+  "module": "Home",
+  "defaults": {
+   "INCHARGE": "W",
+   "ACCOUNTANT": "W",
+   "STAFF": "W"
+  },
+  "seq": 25
+ },
+ {
   "code": "CD_PORTAL_PRV",
   "name": "Parent / Student Portal",
   "module": "Home",

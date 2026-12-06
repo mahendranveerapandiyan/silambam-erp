@@ -3,8 +3,9 @@ import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/a
 import { getAsOf } from '@/lib/asof';
 import { sql } from '@/lib/db';
 import { lk } from '@/lib/lookups';
-import { academicYearOn } from '@/lib/people';
-import { money, todayISO } from '@/lib/util';
+import { money, todayISO, addMonths } from '@/lib/util';
+import { resolveRange, rangeLabel } from '@/lib/period';
+import { DateRangeFilter } from '@/components/DateRangeFilter';
 import { PageHeader, Select, type SP, s } from '@/components/ui';
 import { AutoSubmit, PrintButton } from '@/components/client';
 
@@ -18,18 +19,17 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
   const asOf = await getAsOf();
   const today = todayISO();
   const E = u.enterpriseId;
-  const years = await sql`select * from academic_year where enterprise_id = ${E} order by start_date desc`;
-  const ayId = s(sp.ay) ?? String((await academicYearOn(E, asOf))?.id ?? years[0]?.id ?? '');
-  const ay = years.find((y) => String(y.id) === ayId);
+  // From / To (default: the last 12 months up to today)
+  const r = resolveRange(sp, { from: addMonths(`${today.slice(0, 7)}-01`, -11), to: today });
+  const ay = { start_date: r.from, end_date: r.to };
   const L = await lk();
-  if (!ay) return <div className="card">Define an academic year first.</div>;
 
   const months = await sql`
-    with m as (select to_char(d, 'YYYY-MM') m from generate_series(${ay.start_date}::date, ${ay.end_date}::date, interval '1 month') d)
+    with m as (select to_char(d, 'YYYY-MM') m from generate_series(date_trunc('month', ${ay.start_date}::date), ${ay.end_date}::date, interval '1 month') d)
     select m.m,
-      coalesce((select sum(amount) from fee_payment p where p.enterprise_id = ${E} and p.status_code = 'ACTIVE' and to_char(p.payment_date, 'YYYY-MM') = m.m), 0)::float fees,
-      coalesce((select sum(amount) from finance_txn t where t.enterprise_id = ${E} and t.txn_kind = 'INCOME' and to_char(t.txn_date, 'YYYY-MM') = m.m), 0)::float other,
-      coalesce((select sum(amount) from finance_txn t where t.enterprise_id = ${E} and t.txn_kind = 'EXPENSE' and to_char(t.txn_date, 'YYYY-MM') = m.m), 0)::float expense
+      coalesce((select sum(amount) from fee_payment p where p.enterprise_id = ${E} and p.status_code = 'ACTIVE' and p.payment_date between ${ay.start_date} and ${ay.end_date} and to_char(p.payment_date, 'YYYY-MM') = m.m), 0)::float fees,
+      coalesce((select sum(amount) from finance_txn t where t.enterprise_id = ${E} and t.txn_kind = 'INCOME' and t.txn_date between ${ay.start_date} and ${ay.end_date} and to_char(t.txn_date, 'YYYY-MM') = m.m), 0)::float other,
+      coalesce((select sum(amount) from finance_txn t where t.enterprise_id = ${E} and t.txn_kind = 'EXPENSE' and t.txn_date between ${ay.start_date} and ${ay.end_date} and to_char(t.txn_date, 'YYYY-MM') = m.m), 0)::float expense
     from m order by m.m`;
   const maxV = Math.max(1, ...months.map((m) => Math.max(m.fees + m.other, m.expense)));
   const tot = months.reduce((a, m) => ({ inc: a.inc + m.fees + m.other, exp: a.exp + m.expense }), { inc: 0, exp: 0 });
@@ -60,8 +60,8 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
 
   return (
     <div className="max-w-7xl">
-      <PageHeader title="Finance Reports" subtitle={ay.name} actions={<PrintButton />} />
-      <form className="card mb-4 no-print"><Select name="ay" options={years.map((y) => ({ value: String(y.id), label: y.name }))} value={ayId} empty={false} className="input max-w-xs" /><AutoSubmit /></form>
+      <PageHeader title="Finance Reports" subtitle={rangeLabel(r)} actions={<PrintButton />} />
+      <form className="card mb-4 flex flex-wrap gap-2 no-print"><DateRangeFilter r={r} /><AutoSubmit /></form>
 
       <div className="card mb-4">
         <h2 className="h2">Business Unit Dashboard – {MON[+month.slice(5) - 1]} {month.slice(0, 4)}</h2>

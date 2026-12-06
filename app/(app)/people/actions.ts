@@ -214,7 +214,12 @@ export async function undoAssignment(kind: PersonKind, personId: string, fd: For
     await assertStudentEdit(u, kind, 'ASSIGNMENT');
     const [a] = await sql`select id from assignment where person_id = ${personId} and assignment_type = ${kind}`;
     const { dtDeleteLatest } = await import('@/lib/dt');
-    await sql.begin((tx) => dtDeleteLatest(tx, 'assignment', a.id));
+    await sql.begin(async (tx) => {
+      const [last] = await tx`select effective_start_date from assignment_f where id = ${a.id} order by effective_start_date desc limit 1`;
+      await dtDeleteLatest(tx, 'assignment', a.id);
+      // a resignation / termination whose action this was is cancelled with it
+      if (last) await tx`update staff_separation set status_code = 'CANCELLED', decided_by = ${u.username}, decided_at = now() where assignment_id = ${a.id} and status_code = 'APPROVED' and action_date = ${last.effective_start_date}`;
+    });
     await changed(u, kind, personId, 'ASSIGNMENT', 'latest assignment change removed');
     return { msg: 'The latest assignment change has been removed.' };
   });

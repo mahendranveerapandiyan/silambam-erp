@@ -9,6 +9,7 @@ import { AssignmentFields } from './AssignmentFields';
 import { ActionPicker } from './ActionPicker';
 import { ModeDate } from '../client';
 import { assignmentAction } from '@/app/(app)/people/actions';
+import { lastSeparation } from '@/lib/separation';
 
 export async function ActionForm({ u, kind, personId, asOf, sp }: { u: SessionUser; kind: PersonKind; personId: string; asOf: string; sp: Record<string, any> }) {
   const [p, ab] = [await personDetail(personId, asOf), await assignmentBase(personId, kind)];
@@ -22,12 +23,14 @@ export async function ActionForm({ u, kind, personId, asOf, sp }: { u: SessionUs
   const versions = (await sql`select effective_start_date, effective_end_date, action_id, action_reason_code from assignment_f where id = ${ab.id} order by effective_start_date`)
     .map((r, i) => ({ start: r.effective_start_date as string, end: r.effective_end_date as string, action_id: r.action_id ? String(r.action_id) : null, action_reason_code: r.action_reason_code as string | null, first: i === 0 }));
   const base = kind === 'STUDENT' ? '/students' : '/staff';
+  const left = inactive && kind === 'STAFF' ? await lastSeparation(personId) : null;
   return (
     <div className="max-w-6xl">
       <PageHeader title={`${inactive ? (kind === 'STUDENT' ? 'Re-admission' : 'Rehire') : 'Assignment Action'}: ${p.full_name}`}
         subtitle={<>{ab.assignment_number} · current status {a?.status_name ? <Badge color={STATUS_COLOR[a.system_status_code]}>{a.status_name}</Badge> : '—'} · current version from {fmtDate(a?.effective_start_date)}</>}
         actions={<Link href={`${base}/${personId}`} className="btn">Back</Link>} />
       <Flash sp={sp} />
+      {left?.rehire_eligible === 'N' && <div className="card mb-4 border-red-300 bg-red-50 text-sm" data-no-rehire>⚠️ <b>Not recommended for rehire</b> – {left.separation_type === 'RESIGNATION' ? 'resigned' : 'terminated'} with last working date {fmtDate(left.last_working_date)}{left.comments ? `: ${left.comments}` : ''}.</div>}
       <form action={assignmentAction.bind(null, kind, personId)} className="space-y-4">
         <Back to={`${base}/${personId}/action`} />
         <div className="card">

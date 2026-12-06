@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { refOptions } from '@/lib/dt';
 import { money, todayISO } from '@/lib/util';
-import { resolvePeriod, monthLabel } from '@/lib/period';
+import { resolveRange, rangeLabel } from '@/lib/period';
 import { buildReport } from '@/lib/financeReports';
 import { PageHeader, Select, Empty, type SP, s } from '@/components/ui';
 import { AutoSubmit, PrintButton } from '@/components/client';
-import { PeriodFilter } from '@/components/PeriodFilter';
+import { DateRangeFilter } from '@/components/DateRangeFilter';
 
 const TABS: [string, string][] = [['pnl', 'Profit & Loss'], ['stock', 'Stock Valuation'], ['suppliers', 'Suppliers'], ['gst', 'GST on Purchases']];
 
@@ -15,12 +15,12 @@ export default async function Statements({ searchParams }: { searchParams: SP })
   const u = await requirePriv('CD_FINANCE_REPORT_PRV');
   const sp = await searchParams;
   const tab = TABS.some(([k]) => k === s(sp.tab)) ? s(sp.tab)! : 'pnl';
-  const per = await resolvePeriod(u.enterpriseId, sp, { allMonths: true, defaultAll: true });
+  const per = resolveRange(sp, { from: `${todayISO().slice(0, 7)}-01`, to: todayISO() });
   const bu = s(sp.bu);
   const bus = await refOptions('business-units', u.enterpriseId, todayISO());
   const tables = await buildReport(tab, u.enterpriseId, per.from, per.to, bu);
-  const q = new URLSearchParams({ tab, ay: per.ay?.value ?? '', month: per.month ?? 'ALL', ...(bu ? { bu } : {}) });
-  const period = tab === 'stock' ? `as of ${todayISO()}` : per.month ? monthLabel(per.month) : per.ay?.label ?? '';
+  const q = new URLSearchParams({ tab, from: per.from, to: per.to, ...(bu ? { bu } : {}) });
+  const period = tab === 'stock' ? `as of ${todayISO()}` : rangeLabel(per);
   return (
     <div className="max-w-[100rem]">
       <PageHeader title="Financial Statements" subtitle={`${TABS.find(([k]) => k === tab)![1]} · ${period}${bu ? ` · ${bus.find((b) => b.value === bu)?.label ?? ''}` : ''}`}
@@ -30,7 +30,7 @@ export default async function Statements({ searchParams }: { searchParams: SP })
       </div>
       <form className="card mb-4 flex flex-wrap gap-2 no-print">
         <input type="hidden" name="tab" value={tab} />
-        {tab !== 'stock' && <PeriodFilter p={per} allMonths />}
+        {tab !== 'stock' && <DateRangeFilter r={per} />}
         <Select name="bu" options={bus} value={bu} empty="All business units" className="input w-auto" />
         <AutoSubmit />
       </form>

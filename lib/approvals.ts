@@ -17,7 +17,7 @@ import { HANDLERS } from './approvalHandlers';
  *  transaction, so a failure leaves the request pending with the error shown.
  */
 
-export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION' | 'ITEM_PURCHASE' | 'ITEM_PASS' | 'ITEM_PASS_EXTEND' | 'EXPENSE';
+export type ProcessCode = 'STUDENT_ADMISSION' | 'STAFF_HIRE' | 'FEE_EXCEPTION' | 'ITEM_PURCHASE' | 'ITEM_PASS' | 'ITEM_PASS_EXTEND' | 'EXPENSE' | 'RESIGNATION';
 
 /** Processes that always need approval (a default Administrator step is used when no rule is active). */
 const ALWAYS: string[] = ['STUDENT_ADMISSION', 'FEE_EXCEPTION', 'ITEM_PURCHASE', 'ITEM_PASS', 'ITEM_PASS_EXTEND'];
