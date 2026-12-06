@@ -18,6 +18,7 @@ import { userNameRule } from '@/lib/usernames';
 import { UsernamePreview } from '../UsernamePreview';
 import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
 import { PeriodCalc } from './PeriodCalc';
+import { SiblingFields, ParentLogin } from './SiblingFields';
 import { lookupOptions } from '@/lib/lookups';
 
 /**
@@ -38,7 +39,7 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
   const [from] = fromId ? await sql`select p.id, p.person_number, a.assignment_number,
       (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = p.id order by effective_start_date desc limit 1) name
     from person p join assignment a on a.person_id = p.id and a.assignment_type = 'STUDENT' where p.id = ${fromId} and p.enterprise_id = ${u.enterpriseId}` : [];
-  const [mediums, boards, levels] = await Promise.all(['SCHOOL_MEDIUM', 'EDUCATION_BOARD', 'EDUCATION_LEVEL'].map((t) => lookupOptions(t, asOf)));
+  const [mediums, boards, levels, genders] = await Promise.all(['SCHOOL_MEDIUM', 'EDUCATION_BOARD', 'EDUCATION_LEVEL', 'GENDER'].map((t) => lookupOptions(t, asOf)));
   return (
     <div className="max-w-6xl">
       <PageHeader title={request ? 'Admission Form' : stu ? 'Add New Student' : from ? `Hire ${from.name} as Staff` : 'Hire Staff'}
@@ -142,6 +143,11 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
         {stu ? (
           <>
             <div className="card">
+              <h2 className="h2">Siblings</h2>
+              <p className="muted mb-3">Brothers and sisters. A sibling already studying with us is searched and linked – their parent details and parent login are used for this student too.</p>
+              <SiblingFields genders={genders} fillParents />
+            </div>
+            <div className="card">
               <h2 className="h2">Parents / Guardian</h2>
               <div className="grid gap-3 md:grid-cols-3">
                 {['Father', 'Mother', 'Guardian'].map((r) => (
@@ -158,11 +164,8 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
             </div>
             <div className="card">
               <h2 className="h2">Portal Login</h2>
-              <div className="grid-form">
-                <Field label="Parent Login Username" help="e.g. parent mobile number. Existing username = add this child to that parent."><input name="parent_username" className="input" autoComplete="off" /></Field>
-                <Field label="Temporary Password"><input name="parent_password" type="password" className="input" autoComplete="new-password" /></Field>
-                <label className="flex items-center gap-2 pt-5 text-sm"><input type="checkbox" name="student_login" value="Y" /> Also create a student login (user name = student number; password = the parent&apos;s temporary password)</label>
-              </div>
+              <ParentLogin />
+              <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" name="student_login" value="Y" /> Also create a student login (user name = student number; password = the parent&apos;s temporary password)</label>
             </div>
           </>
         ) : (

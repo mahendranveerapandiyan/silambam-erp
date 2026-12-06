@@ -1,5 +1,6 @@
 import 'server-only';
 import { readTerms } from './separation';
+import { type Siblings, linkedIds, saveSiblings, siblingParentLogin, mobileUsername, tempPassword } from './siblings';
 import { studentAdded } from './notifications';
 import { saveBackground, type Background } from './background';
 import { moveStudentToStaff } from './studentToStaff';
@@ -169,7 +170,7 @@ export async function createLogin(tx: Tx, u: SessionUser, username: string, pass
 
 
 /** Inputs that come from the form itself rather than its text fields. */
-export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[]; background?: Background };
+export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[]; background?: Background; siblings?: Siblings };
 
 /**
  * The hire / admission, inside the caller's transaction. `u` is the person
@@ -240,21 +241,64 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
         academic_year_id: v.academic_year_id, start_date: v.start_date, end_date: v.end_date, remarks: v.remarks, created_by: u.username, last_updated_by: u.username })}`;
     }
     if (x.photo) await tx`insert into person_photo (person_id, mime, data) values (${personId}, ${x.photo.mime}, ${x.photo.data}) on conflict (person_id) do update set mime = excluded.mime, data = excluded.data`;
-    // guardians
+    // guardians – none entered and a sibling studies with us: copy the sibling's parents
+    const sibIds = linkedIds(x.siblings);
+    const entered = ['FATHER', 'MOTHER', 'GUARDIAN'].some((rel) => o[`${rel.toLowerCase()}_name`]);
+    if (!entered && sibIds.length) {
+      const [from] = await tx`select person_id from person_contact where person_id in ${tx(sibIds)} order by (person_id = ${sibIds[0]}) desc, person_id limit 1`;
+      if (from) await tx`insert into person_contact (person_id, relationship_code, name, phone, email, occupation, primary_flag, created_by)
+        select ${personId}, relationship_code, name, phone, email, occupation, primary_flag, ${u.username} from person_contact where person_id = ${from.person_id}`;
+    }
     for (const rel of ['FATHER', 'MOTHER', 'GUARDIAN']) {
       const name = o[`${rel.toLowerCase()}_name`];
       if (name) await tx`insert into person_contact (person_id, relationship_code, name, phone, email, occupation, primary_flag, created_by)
         values (${personId}, ${rel}, ${name}, ${o[`${rel.toLowerCase()}_phone`]}, ${o[`${rel.toLowerCase()}_email`]}, ${o[`${rel.toLowerCase()}_occupation`]}, ${rel === (o.primary_contact ?? 'FATHER') ? 'Y' : 'N'}, ${u.username})`;
     }
+    if (kind === 'STUDENT' && x.siblings?.has) await saveSiblings(tx, String(personId), x.siblings, u.username);
     // logins
     const display = [o.first_name, o.last_name].filter(Boolean).join(' ')
       || (await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${personId} order by effective_start_date desc limit 1`)[0]?.n || anum;
     if (kind === 'STUDENT') {
-      if (o.parent_username && o.parent_password) await createLogin(tx, u, o.parent_username, o.parent_password, `Parent of ${display}`, null, ['PARENT'], [personId]);
+      let pw = o.parent_password || null;
+      const wantParent = o.parent_login === 'Y' || !!o.parent_username; // parent_username: requests saved before the mobile-number login
+      if (wantParent) {
+        const sib = await siblingParentLogin(tx, sibIds);
+        if (sib) {
+          // the sibling's parent login gets this child too
+          await tx`insert into user_student_access values (${sib.id}, ${personId}) on conflict do nothing`;
+          msg += ` Added to the parent login ${sib.username} (sibling's).`;
+        } else {
+          const [pc] = await tx`select phone from person_contact where person_id = ${personId} order by primary_flag desc, id limit 1`;
+          const username = o.parent_username ? o.parent_username.trim().toLowerCase() : mobileUsername(pc?.phone);
+          if (!username) throw new Error("Parent login: enter the primary contact's 10-digit mobile number (it is the parent's user name), or untick “Create the parent login”.");
+          const [ex] = await tx`select ua.id, ua.active_flag, exists (select 1 from user_role r where r.user_id = ua.id and r.role_code = 'PARENT') parent,
+              exists (select 1 from user_role r where r.user_id = ua.id and r.role_code <> 'PARENT') other from user_account ua where lower(ua.username) = lower(${username})`;
+          if (ex && ex.other && !ex.parent) throw new Error(`Parent login: the user name ${username} is already used by a staff / student login. Use another mobile number or untick “Create the parent login”.`);
+          if (ex && ex.active_flag === 'Y') {
+            await tx`insert into user_student_access values (${ex.id}, ${personId}) on conflict do nothing`;
+            await tx`insert into user_role values (${ex.id}, 'PARENT') on conflict do nothing`;
+            msg += ` Added to the existing parent login ${username}.`;
+          } else {
+            const generated = !pw;
+            pw = pw ?? tempPassword();
+            await createLogin(tx, u, username, pw, `Parent of ${display}`, null, ['PARENT'], [personId]);
+            msg += ` Parent login: user name ${username}${generated ? `, temporary password ${pw}` : ''} (to be changed at the first login).`;
+          }
+          // same parents: the login also covers the siblings studying with us
+          if (sibIds.length) {
+            const [lg] = await tx`select id from user_account where lower(username) = lower(${username})`;
+            for (const s of sibIds) await tx`insert into user_student_access values (${lg.id}, ${s}) on conflict do nothing`;
+            msg += ` The login also covers the sibling${sibIds.length > 1 ? 's' : ''}.`;
+          }
+        }
+      }
       if (o.student_login === 'Y') {
-        if (!o.parent_password) throw new Error('Enter the temporary password to create the student login.');
+        const generated = !pw;
+        pw = pw ?? tempPassword();
         // students: user name = student number (Configuration › User Name Rules)
-        await createLogin(tx, u, await makeUsername(tx, u.enterpriseId, 'STUDENT', { number: anum }), o.parent_password, display, personId, ['STUDENT']);
+        const su = await makeUsername(tx, u.enterpriseId, 'STUDENT', { number: anum });
+        await createLogin(tx, u, su, pw, display, personId, ['STUDENT']);
+        msg += ` Student login: ${su}${generated ? `, temporary password ${pw}` : ''}.`;
       }
     } else if (o.login_password) {
       // staff: user name from Configuration › User Name Rules (staff number, first + last name or email id)
@@ -267,7 +311,7 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
     if (kind === 'STUDENT' && o.generate_fees === 'Y' && av.academic_year_id) {
       const [ay] = await tx`select * from academic_year where id = ${av.academic_year_id}`;
       const r = await generateStudentFees(tx, { enterpriseId: u.enterpriseId, personId, assignmentId: a.id, ay, asg: av, joinDate: date, by: u.username });
-      msg = ` ${r.created} fee installment(s) have been created.`;
+      msg = ` ${r.created} fee installment(s) have been created.${msg}`;
     }
     if (x.background) await saveBackground(tx, String(personId), x.background, u.username); // school / experience / education
     // Students › Hire as Staff: the student record is withdrawn from the hire date

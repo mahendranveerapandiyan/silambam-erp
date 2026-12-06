@@ -5,6 +5,8 @@ import { saveTerms, editSeparation, rescindSeparation } from '@/app/(app)/staff/
 import { addDays } from '@/lib/util';
 import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
 import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
+import { SiblingFields } from './SiblingFields';
+import { loadSiblings } from '@/lib/siblings';
 import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
@@ -27,7 +29,7 @@ import { deleteIncharge } from '@/app/(app)/staff/actions';
 import { rollbackCandidate } from '@/app/(app)/exams/actions';
 import { inchargeClasses } from '@/lib/examAccess';
 import { PersonFields } from './PersonFields';
-import { saveBackgroundTab, undoHireAsStaff, updatePerson, uploadPhoto, regenerateQr, saveContact, undoAssignment, changeStartDate, deletePerson, saveIdentifier, saveAor } from '@/app/(app)/people/actions';
+import { saveBackgroundTab, saveSiblingsTab, undoHireAsStaff, updatePerson, uploadPhoto, regenerateQr, saveContact, undoAssignment, changeStartDate, deletePerson, saveIdentifier, saveAor } from '@/app/(app)/people/actions';
 import { identifiersOf, personEmployerCountry } from '@/lib/identifiers';
 import { IdentificationFields } from './IdentificationFields';
 
@@ -56,7 +58,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   const tab = typeof sp.tab === 'string' ? sp.tab : 'overview';
   const back = here(`${base}/${personId}`, sp);
   const tabs: [string, string][] = stu
-    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['school', 'School Details'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
+    ? [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Parents / Contacts'], ['siblings', 'Siblings'], ['school', 'School Details'], ['attendance', 'Attendance'], ['fees', 'Fees'], ['exams', 'Exams'], ...(EVENTS_ENABLED ? [['events', 'Events'] as [string, string]] : []), ['aor', 'Responsibilities']]
     : [['overview', 'Overview'], ['assignment', 'Assignment History'], ['personal', 'Personal Details'], ['identification', 'Identification'], ['contacts', 'Contacts'], ['experience', 'Experience'], ['education', 'Education'], ['attendance', 'Attendance'], ['classes', 'Classes (Incharge)'], ['aor', 'Responsibilities'], ['separation', 'Probation & Exit']];
   const contacts = await sql`select * from person_contact where person_id = ${personId} order by primary_flag desc, id`;
   const ids = await identifiersOf(personId);
@@ -106,6 +108,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
       {tab === 'personal' && <Personal />}
       {tab === 'identification' && <Identification />}
       {tab === 'contacts' && <Contacts />}
+      {tab === 'siblings' && stu && <SiblingsTab />}
       {tab === 'attendance' && <Attendance />}
       {tab === 'fees' && <Fees />}
       {tab === 'exams' && <Exams />}
@@ -547,6 +550,36 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
   }
 
   /** School details (students), work experience and education (staff). */
+  async function SiblingsTab() {
+    const rows = await loadSiblings(personId, asOf);
+    const genders = await lookupOptions('GENDER', asOf);
+    const plain = (r: Record<string, any>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString().slice(0, 10) : v === null ? null : typeof v === 'object' ? String(v) : v]));
+    return (
+      <div className="space-y-4">
+        <div className="card" data-siblings-view>
+          <h2 className="h2">Siblings</h2>
+          {rows.length ? (
+            <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Name</th><th>Gender</th><th>Date of Birth</th><th>Age</th><th>School</th><th>Standard / Class</th></tr></thead>
+              <tbody>{rows.map((r) => <tr key={r.id}>
+                <td>{r.sibling_person_id ? <Link className="link font-medium" href={`/students/${r.sibling_person_id}`}>{r.name}</Link> : r.name}{r.assignment_number && <div className="text-xs text-slate-500">{r.assignment_number}</div>}</td>
+                <td>{L('GENDER', r.gender_code)}</td><td>{fmtDate(r.date_of_birth)}</td><td>{r.date_of_birth ? ageOn(r.date_of_birth, asOf) : ''}</td>
+                <td>{r.sibling_person_id ? <>Studying with us{r.status_code === 'INACTIVE' && <Badge color="gray">left</Badge>}</> : r.school_name}</td>
+                <td>{r.sibling_person_id ? r.class_name : r.standard}</td></tr>)}</tbody></table></div>
+          ) : <Empty>No siblings recorded.</Empty>}
+        </div>
+        {canCont && (
+          <details className="card"><summary className="cursor-pointer font-medium">Change siblings</summary>
+            <form action={saveSiblingsTab.bind(null, personId)} className="mt-3 space-y-3">
+              <Back to={`${back.split('?')[0]}?tab=siblings`} />
+              <SiblingFields rows={rows.map(plain)} genders={genders} />
+              <button className="btn btn-primary">Save</button>
+            </form>
+          </details>
+        )}
+      </div>
+    );
+  }
+
   async function BackgroundTab({ part }: { part: 'school' | 'experience' | 'education' }) {
     const bg = await loadBackground(personId);
     const docs = bg.docs.map((d) => ({ id: String(d.id), ref_table: d.ref_table as string, ref_id: String(d.ref_id), doc_kind: d.doc_kind as string, file_name: d.file_name as string | null }));

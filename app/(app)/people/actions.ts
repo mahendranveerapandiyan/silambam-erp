@@ -1,4 +1,5 @@
 'use server';
+import { readSiblings, saveSiblings } from '@/lib/siblings';
 import { photoToJpeg } from '@/lib/images';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -66,7 +67,7 @@ async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, st
     ? (await sql`select (select name from class_f where id = ${o.class_id} order by effective_start_date desc limit 1) c,
         (select name from section_f where id = ${o.section_id} order by effective_start_date desc limit 1) s`)[0]
     : null;
-  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background };
+  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background, siblings: x.siblings };
   const facts = await hireFacts(o);
   const r = await sql.begin((tx) => submitRequest(tx, u, {
     process, payload, facts,
@@ -91,6 +92,7 @@ async function hireExtras(u: SessionUser, kind: PersonKind, o: Record<string, st
     attributes: o.existing_person_number ? {} : await parseAttributes(u.enterpriseId, kind, fd),
     loginRoles: fd.getAll('login_roles').map(String),
     background: await readBackground(fd, kind === 'STUDENT' ? { school: true } : { experience: true, education: true }),
+    siblings: kind === 'STUDENT' ? readSiblings(fd) : undefined,
   };
 }
 
@@ -413,6 +415,20 @@ export async function saveBackgroundTab(kind: PersonKind, personId: string, part
     await sql.begin((tx) => saveBackground(tx, personId, b, u.username));
     if (kind === 'STUDENT') await changed(u, kind, personId, 'PERSONAL', 'school details updated');
     return { msg: `${part === 'school' ? 'School details' : part === 'experience' ? 'Work experience' : 'Education'} saved.` };
+  });
+}
+
+/** Student profile › Siblings. */
+export async function saveSiblingsTab(personId: string, fd: FormData) {
+  const u = await requirePriv(dirPriv('STUDENT'), 'WRITE');
+  await act(backOf(fd), async () => {
+    await guard(u, 'STUDENT', personId, await getAsOf());
+    await assertStudentEdit(u, 'STUDENT', 'CONTACTS');
+    const s = readSiblings(fd);
+    if (!s.answered) throw new Error('Answer “Does the student have brothers or sisters?”');
+    await sql.begin((tx) => saveSiblings(tx, personId, s, u.username));
+    await changed(u, 'STUDENT', personId, 'CONTACTS', 'siblings updated');
+    return { msg: s.rows.length ? `Siblings saved (${s.rows.length}).` : 'Siblings saved – none.' };
   });
 }
 
