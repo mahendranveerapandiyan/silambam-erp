@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import type { SessionUser } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/util';
 import { Icon } from './icons';
+import { CloseOnOutside } from './CloseOnOutside';
 
 /** Header bell: unread count and the latest notifications (opens without JavaScript). */
 export async function Bell({ u, all = '/notifications', className = 'text-slate-600 hover:bg-slate-100' }: { u: SessionUser; all?: string; className?: string }) {
@@ -10,6 +11,7 @@ export async function Bell({ u, all = '/notifications', className = 'text-slate-
   const latest = await sql`select id, title, body, actor, created_at, read_at from notification where user_id = ${u.id} order by created_at desc, id desc limit 8`;
   return (
     <details className="relative" data-bell>
+      <CloseOnOutside selector="details[data-bell]" />
       <summary className={`relative flex cursor-pointer list-none items-center rounded-lg px-2.5 py-2 ${className} [&::-webkit-details-marker]:hidden`} title="Notifications" aria-label={`Notifications${n ? ` (${n} unread)` : ''}`}>
         <Icon name="bell" className="h-5 w-5" />
         {n > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[1.15rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-[1.15rem] text-white">{n > 99 ? '99+' : n}</span>}
