@@ -90,9 +90,13 @@ export async function gstSummary(enterpriseId: string, from: string, to: string,
   const sumCol = (rows: (string | number)[][], i: number) => r2(rows.reduce((t, r) => t + Number(r[i]), 0));
   const t1: Table = { title: 'GST on purchases by month', head: ['Month', 'Bills', 'Taxable value', 'CGST', 'SGST', 'IGST', 'GST on bills', 'GST on returns', 'Net GST', 'Bill total'],
     rows: byMonth, money: [2, 3, 4, 5, 6, 7, 8, 9], foot: ['Total', byMonth.reduce((t, r) => t + Number(r[1]), 0), ...[2, 3, 4, 5, 6, 7, 8, 9].map((i) => sumCol(byMonth, i))] };
-  const rates = await sql`select coalesce(t.gst_rate, 0) rate, sum(t.quantity * coalesce(t.base_cost, t.unit_price)) taxable, sum(coalesce(t.gst_amount, 0)) gst
-    from stock_txn t join finance_txn f on f.id = t.finance_txn_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and t.txn_type_code = 'RECEIPT'
-      and f.txn_date between ${from} and ${to} ${buF} group by 1 order by 1`;
+  // purchase lines = stock items + service / charge lines
+  const lines = sql`(select f.id fid, f.txn_date, f.business_unit_id, f.enterprise_id, t.hsn_code code, coalesce(t.gst_rate, 0) rate, t.quantity qty, t.quantity * coalesce(t.base_cost, t.unit_price) taxable, coalesce(t.gst_amount, 0) gst
+      from stock_txn t join finance_txn f on f.id = t.finance_txn_id where t.txn_type_code = 'RECEIPT' and f.category_code = 'INVENTORY_PURCHASE'
+    union all select f.id, f.txn_date, f.business_unit_id, f.enterprise_id, c.sac_code, c.gst_rate, c.quantity, c.quantity * c.unit_amount, c.gst_amount
+      from purchase_charge_line c join finance_txn f on f.id = c.finance_txn_id)`;
+  const rates = await sql`select l.rate, sum(l.taxable) taxable, sum(l.gst) gst from ${lines} l
+    where l.enterprise_id = ${enterpriseId} and l.txn_date between ${from} and ${to} ${bu ? sql`and l.business_unit_id = ${bu}` : sql``} group by 1 order by 1`;
   const rRows = rates.map((r) => [`${Number(r.rate)}%`, r2(r.taxable), r2(r.gst), r2(Number(r.taxable) + Number(r.gst))]);
   const t2: Table = { title: 'By GST rate', head: ['Rate', 'Taxable value', 'GST', 'Total'], rows: rRows, money: [1, 2, 3], foot: ['Total', sumCol(rRows, 1), sumCol(rRows, 2), sumCol(rRows, 3)] };
   const sups = await sql`select coalesce(s.name, f.supplier_name, 'No supplier') name, s.gstin, count(*)::int n, sum(coalesce(f.taxable_amount, f.amount)) taxable,
@@ -101,9 +105,8 @@ export async function gstSummary(enterpriseId: string, from: string, to: string,
     group by 1, 2 order by gst desc, 1`;
   const sRows = sups.map((s) => [String(s.name), s.gstin ?? '—', s.n, r2(s.taxable), r2(s.gst), r2(s.total)]);
   const t3: Table = { title: 'By supplier', head: ['Supplier', 'GSTIN', 'Bills', 'Taxable value', 'GST', 'Total'], rows: sRows, money: [3, 4, 5], foot: ['Total', '', sRows.reduce((t, r) => t + Number(r[2]), 0), sumCol(sRows, 3), sumCol(sRows, 4), sumCol(sRows, 5)] };
-  const hsn = await sql`select coalesce(t.hsn_code, '—') hsn, coalesce(t.gst_rate, 0) rate, sum(t.quantity) qty, sum(t.quantity * coalesce(t.base_cost, t.unit_price)) taxable, sum(coalesce(t.gst_amount, 0)) gst
-    from stock_txn t join finance_txn f on f.id = t.finance_txn_id where f.enterprise_id = ${enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' and t.txn_type_code = 'RECEIPT'
-      and f.txn_date between ${from} and ${to} ${buF} group by 1, 2 order by 1, 2`;
+  const hsn = await sql`select coalesce(l.code, '—') hsn, l.rate, sum(l.qty) qty, sum(l.taxable) taxable, sum(l.gst) gst from ${lines} l
+    where l.enterprise_id = ${enterpriseId} and l.txn_date between ${from} and ${to} ${bu ? sql`and l.business_unit_id = ${bu}` : sql``} group by 1, 2 order by 1, 2`;
   const hRows = hsn.map((h) => [String(h.hsn), `${Number(h.rate)}%`, r2(h.qty), r2(h.taxable), r2(h.gst), r2(Number(h.taxable) + Number(h.gst))]);
   const t4: Table = { title: 'HSN / SAC summary', head: ['HSN / SAC', 'Rate', 'Quantity', 'Taxable value', 'GST', 'Total'], rows: hRows, money: [3, 4, 5],
     foot: ['Total', '', r2(hRows.reduce((t, r) => t + Number(r[2]), 0)), sumCol(hRows, 3), sumCol(hRows, 4), sumCol(hRows, 5)] };

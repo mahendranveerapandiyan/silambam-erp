@@ -23,6 +23,8 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
     .map((i) => ({ value: String(i.id), label: `${i.name}${i.size_label ? ` – ${i.size_label}` : ''} (${i.code})`, cost: Number(i.last_cost ?? i.unit_price ?? 0), gst: Number(i.last_gst ?? 0), hsn: String(i.hsn_code ?? '') }));
   const suppliers = (await sql`select id, code, name, city, payment_terms_code, credit_days from customer where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and is_supplier = 'Y' order by name`)
     .map((x) => ({ value: String(x.id), terms: String(x.payment_terms_code ?? 'DUE_ON_RECEIPT'), creditDays: x.credit_days === null ? null : Number(x.credit_days), label: `${x.name}${x.city ? ` – ${x.city}` : ''} (${termsLabel(x.payment_terms_code, x.credit_days)})`, code: x.code }));
+  const charges = (await sql`select lookup_code, meaning, tag from lookup_value where lookup_type = 'PURCHASE_CHARGE' and enabled_flag = 'Y' order by display_seq, meaning`)
+    .map((c) => ({ value: c.lookup_code as string, label: c.meaning as string, sac: String(c.tag ?? '') }));
   const recent = await sql`select f.id, f.txn_date, f.bill_date, f.amount, f.taxable_amount, coalesce(f.cgst_amount, 0) + coalesce(f.sgst_amount, 0) + coalesce(f.igst_amount, 0) gst, f.supplier_name, f.reference, f.description, f.payment_status, f.due_date,
       (select name from business_unit_f b where b.id = f.business_unit_id order by effective_start_date desc limit 1) bu
     from finance_txn f where f.enterprise_id = ${u.enterpriseId} and f.category_code = 'INVENTORY_PURCHASE' order by f.txn_date desc, f.id desc limit 10`;
@@ -39,7 +41,7 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
           <Field label="Notes"><input name="description" className="input" /></Field>
           <Field label="Bill (photo or PDF)"><input type="file" name="bill" accept="image/*,application/pdf" className="input" /></Field>
         </div>
-        <PurchaseLines items={items} categories={cats} />
+        <PurchaseLines items={items} categories={cats} charges={charges} />
         <button className="btn btn-primary">Record Purchase</button>
       </form>
       <div className="card overflow-x-auto">
