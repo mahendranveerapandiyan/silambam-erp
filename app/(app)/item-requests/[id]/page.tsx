@@ -28,6 +28,7 @@ export default async function ItemRequestDetail({ params, searchParams }: { para
   const lines = await sql`select l.*, i.code, i.name, i.size_label from item_request_line l join item i on i.id = l.item_id where l.request_id = ${id} order by l.id`;
   const stock = await stockAt(sql, String(r.business_unit_id), lines.map((l) => String(l.item_id)));
   const hist = await sql`select * from item_request_history where request_id = ${id} order by at, id`;
+  const held = (await sql`select count(*)::int n from stock_txn where item_request_id = ${id} and txn_type_code = 'REQUEST_HOLD'`)[0].n > 0;
   const exts = await sql`select * from item_request_extension where request_id = ${id} order by id`;
   const photos = await sql`select id, stage, created_by, creation_date from item_request_photo where request_id = ${id} order by id`;
   const [conds, modes, L] = [await lookupOptions('ITEM_CONDITION', todayISO()), await lookupOptions('PAYMENT_MODE', todayISO()), await lk()];
@@ -40,7 +41,7 @@ export default async function ItemRequestDetail({ params, searchParams }: { para
   return (
     <div className="max-w-5xl">
       <PageHeader title={`${TYPE_LABEL[r.request_type as ReqType]} ${r.request_number}`}
-        subtitle={<>{r.staff_name} · {r.bu_name} · <Badge color={STATUS_COLOR[r.status_code]}>{ITEM_STATUS_LABEL[r.status_code]}</Badge> <DueBadge r={r} /></>}
+        subtitle={<>{r.staff_name} · {r.bu_name} · <Badge color={STATUS_COLOR[r.status_code]}>{ITEM_STATUS_LABEL[r.status_code]}</Badge> <DueBadge r={r} />{held && <> <Badge color="blue">Stock held for this request</Badge></>}</>}
         actions={<><Link href={desk && !mine ? '/item-requests/desk' : '/item-requests'} className="btn">Back</Link>{r.approval_request_id && <Link href={`/approvals/requests/${r.approval_request_id}`} className="btn">Approval</Link>}</>} />
       <Flash sp={await searchParams} />
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
@@ -53,14 +54,14 @@ export default async function ItemRequestDetail({ params, searchParams }: { para
 
       <div className="card mb-4 overflow-x-auto">
         <table className="tbl">
-          <thead><tr><th>Item</th><th className="text-right">Requested</th><th className="text-right">Handed over</th>{pass && <><th className="text-right">Surrendered</th><th className="text-right">Lost / damaged</th><th className="text-right">Still out</th></>}<th className="text-right">Value</th><th>Condition</th>{r.status_code === 'APPROVED' && <th className="text-right">In stock</th>}</tr></thead>
+          <thead><tr><th>Item</th><th className="text-right">Requested</th><th className="text-right">Handed over</th>{pass && <><th className="text-right">Surrendered</th><th className="text-right">Lost / damaged</th><th className="text-right">Still out</th></>}<th className="text-right">Value</th><th>Condition</th>{r.status_code === 'APPROVED' && <th className="text-right">Stock</th>}</tr></thead>
           <tbody>{lines.map((l) => (
             <tr key={l.id}><td>{l.name}{l.size_label ? ` – ${l.size_label}` : ''} <span className="font-mono text-xs text-slate-500">{l.code}</span></td>
               <td className="text-right">{Number(l.quantity)}</td><td className="text-right">{Number(l.issued_qty)}</td>
               {pass && <><td className="text-right">{Number(l.returned_qty)}</td><td className="text-right">{Number(l.lost_qty) || ''}</td><td className={`text-right font-semibold ${open(l) > 0 ? 'text-purple-700' : ''}`}>{open(l)}</td></>}
               <td className="text-right">{money(Number(l.unit_price ?? 0) * Number(l.quantity))}</td>
               <td className="text-xs">{l.issue_condition ? <>out: {L('ITEM_CONDITION', l.issue_condition)}</> : ''}{l.return_condition ? <><br />back: <span className={l.return_condition === 'DAMAGED' ? 'font-semibold text-red-700' : ''}>{L('ITEM_CONDITION', l.return_condition)}</span></> : ''}</td>
-              {r.status_code === 'APPROVED' && <td className={`text-right ${(stock.get(String(l.item_id)) ?? 0) < Number(l.quantity) ? 'font-bold text-red-700' : ''}`}>{stock.get(String(l.item_id)) ?? 0}</td>}
+              {r.status_code === 'APPROVED' && (held ? <td className="text-right"><Badge color="green">Held</Badge></td> : <td className={`text-right ${(stock.get(String(l.item_id)) ?? 0) < Number(l.quantity) ? 'font-bold text-red-700' : ''}`}>{stock.get(String(l.item_id)) ?? 0}</td>)}
             </tr>))}</tbody>
         </table>
       </div>

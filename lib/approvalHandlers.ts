@@ -2,7 +2,7 @@ import 'server-only';
 import type { Tx, Row } from './db';
 import { loadUserById } from './auth';
 import { hireInTx } from './hire';
-import { markApproved, applyExtension, history as itemHistory } from './itemRequests';
+import { markApproved, applyExtension, releaseHold, history as itemHistory } from './itemRequests';
 
 /** What completes / cancels each process when its approval ends. */
 export type Handler = {
@@ -43,11 +43,13 @@ const itemHandler: Handler = {
   },
   async onReject(tx, req, actor) {
     await tx`update item_request set status_code = 'REJECTED', decided_by = ${actor}, decided_at = now(), last_update_date = now() where id = ${req.ref_id} and status_code = 'PENDING'`;
-    await itemHistory(tx, req.ref_id, 'Rejected', actor);
+    const back = await releaseHold(tx, req.ref_id);
+    await itemHistory(tx, req.ref_id, 'Rejected', actor, back ? `${back} item(s) back in stock` : null);
   },
   async onWithdraw(tx, req, actor) {
     await tx`update item_request set status_code = 'CANCELLED', last_update_date = now() where id = ${req.ref_id} and status_code = 'PENDING'`;
-    await itemHistory(tx, req.ref_id, 'Cancelled (approval withdrawn)', actor);
+    const back = await releaseHold(tx, req.ref_id);
+    await itemHistory(tx, req.ref_id, 'Cancelled (approval withdrawn)', actor, back ? `${back} item(s) back in stock` : null);
   },
   link: (req) => `/item-requests/${req.ref_id}`,
 };

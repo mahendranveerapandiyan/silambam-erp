@@ -3,7 +3,7 @@ import { sql } from '@/lib/db';
 import { requirePriv, can } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { withdrawRequest } from '@/lib/approvals';
-import { submitItemRequests, handOver, surrender, sendItemReminders, requestExtension, history, TYPE_LABEL } from '@/lib/itemRequests';
+import { submitItemRequests, handOver, surrender, sendItemReminders, requestExtension, releaseHold, history, TYPE_LABEL } from '@/lib/itemRequests';
 import { photoToJpeg } from '@/lib/images';
 
 export async function createItemRequest(fd: FormData) {
@@ -28,13 +28,19 @@ export async function cancelItemRequest(id: string, fd: FormData) {
     if (!mine && !can(u, 'CD_ITEM_ISSUE_PRV', 'WRITE')) throw new Error('You can cancel only your own requests');
     if (!['PENDING', 'APPROVED'].includes(r.status_code)) throw new Error('Only requests not handed over yet can be cancelled');
     const why = formObj(fd).comments ?? null;
+    const [h] = await sql`select coalesce(-sum(quantity), 0)::numeric q from stock_txn where item_request_id = ${id} and txn_type_code = 'REQUEST_HOLD'`;
+    const heldQty = Number(h.q);
     if (r.status_code === 'PENDING' && r.approval_request_id) {
       const [ar] = await sql`select status_code from approval_request where id = ${r.approval_request_id}`;
       if (ar?.status_code === 'PENDING') await withdrawRequest(u, String(r.approval_request_id), why, !mine);
     }
-    await sql`update item_request set status_code = 'CANCELLED', last_updated_by = ${u.username}, last_update_date = now() where id = ${id} and status_code in ('PENDING', 'APPROVED')`;
-    await history(sql, id, 'Cancelled', u.username, why);
-    return { msg: `${r.request_number} has been cancelled.` };
+    let back = 0;
+    await sql.begin(async (tx) => {
+      await tx`update item_request set status_code = 'CANCELLED', last_updated_by = ${u.username}, last_update_date = now() where id = ${id} and status_code in ('PENDING', 'APPROVED')`;
+      back = await releaseHold(tx, id);
+      await history(tx, id, 'Cancelled', u.username, [why, back ? `${back} item(s) back in stock` : null].filter(Boolean).join(' · ') || null);
+    });
+    return { msg: `${r.request_number} has been cancelled.${heldQty || back ? ` ${heldQty || back} item(s) are back in stock.` : ''}` };
   });
 }
 

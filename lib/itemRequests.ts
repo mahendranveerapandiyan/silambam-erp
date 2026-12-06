@@ -99,6 +99,8 @@ export async function submitItemRequests(u: SessionUser, p: { lines: { itemId: s
         created_by: u.username, last_updated_by: u.username,
       })} returning id`;
       for (const l of ls) await tx`insert into item_request_line (request_id, item_id, quantity, unit_price) values (${r.id}, ${l.itemId}, ${l.qty}, ${byId.get(l.itemId)!.unit_price})`;
+      // the stock is held for this request straight away (released if it is rejected or cancelled)
+      await holdStock(tx, { id: String(r.id), number, enterpriseId: u.enterpriseId, buId: String(place.business_unit_id), personId: String(u.personId), by: u.username, actor: u.displayName });
       await history(tx, r.id, 'Submitted', u.username, p.reason.trim());
       const what = await lineText(tx, r.id);
       const sub = await submitRequest(tx, u, {
@@ -143,7 +145,9 @@ export async function handOver(u: SessionUser, id: string, inp: HandOverInput) {
     if (r.status_code !== 'APPROVED') throw new Error(`Only approved requests can be handed over (this one is ${String(r.status_code).toLowerCase()}).`);
     const lines = await tx`select l.*, i.name, i.size_label from item_request_line l join item i on i.id = l.item_id where l.request_id = ${id} order by l.id`;
     const stock = await stockAt(tx, r.business_unit_id, lines.map((l) => String(l.item_id)));
-    const short = lines.filter((l) => (stock.get(String(l.item_id)) ?? 0) < Number(l.quantity));
+    // stock already held since the request was raised – the hold becomes the issue; older requests take it now
+    const held = (await tx`select count(*)::int n from stock_txn where item_request_id = ${id} and txn_type_code = 'REQUEST_HOLD'`)[0].n > 0;
+    const short = held ? [] : lines.filter((l) => (stock.get(String(l.item_id)) ?? 0) < Number(l.quantity));
     if (short.length) throw new Error(`Not enough stock at this branch: ${short.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''} (need ${Number(l.quantity)}, have ${stock.get(String(l.item_id)) ?? 0})`).join(', ')}. Add a Stock Receipt first.`);
     const type = r.request_type as ReqType;
     // internal purchase: paid now (income in Finance) or free (internal use)
@@ -157,14 +161,16 @@ export async function handOver(u: SessionUser, id: string, inp: HandOverInput) {
         category_code: 'INVENTORY_SALE', amount, payment_mode_code: inp.paymentMode, description: `Internal purchase ${r.request_number} – ${who?.n ?? ''}: ${lines.map((l) => `${l.name} × ${Number(l.quantity)}`).join(', ')}`,
         reference: r.request_number, created_by: u.username })} returning id`)[0].id);
     }
+    if (held) await tx`update stock_txn set txn_type_code = ${type === 'PASS' ? 'PASS_ISSUE' : 'INTERNAL_ISSUE'}, txn_date = ${todayISO()}, remarks = ${remarks}, finance_txn_id = ${finId}
+      where item_request_id = ${id} and txn_type_code = 'REQUEST_HOLD'`;
     for (const l of lines) {
-      await tx`insert into stock_txn ${tx({ item_id: l.item_id, business_unit_id: r.business_unit_id, txn_date: todayISO(), txn_type_code: type === 'PASS' ? 'PASS_ISSUE' : 'INTERNAL_ISSUE',
+      if (!held) await tx`insert into stock_txn ${tx({ item_id: l.item_id, business_unit_id: r.business_unit_id, txn_date: todayISO(), txn_type_code: type === 'PASS' ? 'PASS_ISSUE' : 'INTERNAL_ISSUE',
         quantity: -Number(l.quantity), unit_price: l.unit_price, person_id: r.person_id, item_request_id: id, reference: r.request_number, remarks, finance_txn_id: finId, created_by: u.username })}`;
       await tx`update item_request_line set issued_qty = quantity, issue_condition = ${inp.conditions[String(l.id)] ?? null} where id = ${l.id}`;
     }
     if (inp.photo) await tx`insert into item_request_photo (request_id, stage, mime, data, created_by) values (${id}, 'HANDOVER', ${inp.photo.mime}, ${inp.photo.data}, ${u.username})`;
     if (charge) await tx`update item_request set charge_mode = ${charge}, charged_amount = ${charge === 'PAID' ? amount : 0}, payment_mode_code = ${inp.paymentMode ?? null}, finance_txn_id = ${finId} where id = ${id}`;
-    await alertLowStock(tx, u.enterpriseId, String(r.business_unit_id), lines.map((l) => ({ itemId: String(l.item_id), before: stock.get(String(l.item_id)) ?? 0 })), u.displayName);
+    if (!held) await alertLowStock(tx, u.enterpriseId, String(r.business_unit_id), lines.map((l) => ({ itemId: String(l.item_id), before: stock.get(String(l.item_id)) ?? 0 })), u.displayName);
     const status = type === 'PASS' ? 'ISSUED' : 'CLOSED';
     await tx`update item_request set status_code = ${status}, issued_by = ${u.username}, issued_at = now(), ${type === 'PURCHASE' ? tx`closed_by = ${u.username}, closed_at = now(),` : tx``}
       last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
@@ -327,4 +333,23 @@ export async function itemsWithStaff(personId: string | number) {
       (select string_agg(i.name || coalesce(' ' || i.size_label, '') || ' × ' || trim(to_char(l.issued_qty - l.returned_qty - l.lost_qty, 'FM999990.##')), ', ' order by l.id)
          from item_request_line l join item i on i.id = l.item_id where l.request_id = r.id and l.issued_qty - l.returned_qty - l.lost_qty > 0) items
     from item_request r where r.person_id = ${personId} and r.request_type = 'PASS' and r.status_code = 'ISSUED' order by r.to_date`;
+}
+
+
+/** Take the request's quantities off stock now (stock type "Held for item request"); refused when the branch does not have them. */
+export async function holdStock(tx: Tx, r: { id: string; number: string; enterpriseId: string; buId: string; personId: string; by: string; actor: string }) {
+  const lines = await tx`select l.item_id, l.quantity, l.unit_price, i.name, i.size_label from item_request_line l join item i on i.id = l.item_id where l.request_id = ${r.id} order by l.id`;
+  const stock = await stockAt(tx, r.buId, lines.map((l) => String(l.item_id)));
+  const short = lines.filter((l) => (stock.get(String(l.item_id)) ?? 0) < Number(l.quantity));
+  if (short.length) throw new Error(`Not enough in stock at your branch: ${short.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''} (asked ${Number(l.quantity)}, available ${stock.get(String(l.item_id)) ?? 0})`).join(', ')}.`);
+  for (const l of lines)
+    await tx`insert into stock_txn ${tx({ item_id: l.item_id, business_unit_id: r.buId, txn_date: todayISO(), txn_type_code: 'REQUEST_HOLD', quantity: -Number(l.quantity),
+      unit_price: l.unit_price, person_id: r.personId, item_request_id: r.id, reference: r.number, remarks: 'Held for item request', created_by: r.by })}`;
+  await alertLowStock(tx, r.enterpriseId, r.buId, lines.map((l) => ({ itemId: String(l.item_id), before: stock.get(String(l.item_id)) ?? 0 })), r.actor);
+}
+
+/** Put a rejected / cancelled request's held quantities back into stock. */
+export async function releaseHold(tx: Tx | typeof sql, requestId: string | number) {
+  const rows = await tx`delete from stock_txn where item_request_id = ${requestId} and txn_type_code = 'REQUEST_HOLD' returning quantity`;
+  return rows.reduce((t, r) => t - Number(r.quantity), 0);
 }
