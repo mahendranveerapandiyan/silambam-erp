@@ -1,6 +1,6 @@
 import { activeMove } from '@/lib/studentToStaff';
 import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
-import { SchoolFields, ExperienceRows, EducationRows } from './BackgroundFields';
+import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
 import { monthEndISO } from '@/lib/util';
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
@@ -475,7 +475,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
           {part === 'experience' && <span className="text-sm">Total experience: <b>{yearsLabel(totalYears)}</b></span>}
         </div>
         <EditScope canEdit={may}>
-          {part === 'school' && <SchoolFields row={bg.school ? plain(bg.school) : null} mediums={mediums} boards={boards} docs={docs} />}
+          {part === 'school' && <SchoolRows rows={bg.schools.map(plain)} mediums={mediums} boards={boards} docs={docs} />}
           {part === 'experience' && <ExperienceRows rows={bg.experience.map(plain)} docs={docs} />}
           {part === 'education' && <EducationRows rows={bg.education.map(plain)} levels={levels} docs={docs} />}
         </EditScope>

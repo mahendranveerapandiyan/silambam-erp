@@ -16,7 +16,7 @@ import { AorFields } from './AorFields';
 import { hirePerson, submitAdmissionForm } from '@/app/(app)/people/actions';
 import { userNameRule } from '@/lib/usernames';
 import { UsernamePreview } from '../UsernamePreview';
-import { SchoolFields, ExperienceRows, EducationRows } from './BackgroundFields';
+import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
 import { lookupOptions } from '@/lib/lookups';
 
 /**
@@ -108,8 +108,8 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
         {stu ? (
           <div className="card">
             <h2 className="h2">School Details</h2>
-            <p className="muted mb-3">The school the student studies in (optional). The percentage is worked out from the marks.</p>
-            <SchoolFields mediums={mediums} boards={boards} />
+            <p className="muted mb-3">The schools the student studies / studied in (optional) – add as many as needed. The percentage is worked out from the marks.</p>
+            <SchoolRows mediums={mediums} boards={boards} startWithOne />
           </div>
         ) : (
           <>

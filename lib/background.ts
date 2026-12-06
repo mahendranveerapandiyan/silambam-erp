@@ -13,7 +13,7 @@ export type SchoolRow = { id: string | null; school_name: string; address: strin
   total_marks: number | null; obtained_marks: number | null; tc_number: string | null; tc_file: File64 };
 export type ExperienceRow = { id: string | null; company_name: string; address: string | null; designation: string | null; from_date: string; to_date: string; exp_file: File64; offer_file: File64 };
 export type EducationRow = { id: string | null; level_code: string; course: string | null; institution: string; board_university: string | null; year_of_passing: number | null; score: string | null; cert_file: File64 };
-export type Background = { school?: SchoolRow | null; experience?: ExperienceRow[]; education?: EducationRow[]; deleteDocs?: string[] };
+export type Background = { schools?: SchoolRow[]; school?: SchoolRow | null; experience?: ExperienceRow[]; education?: EducationRow[]; deleteDocs?: string[] };
 
 const file64 = async (f: FormDataEntryValue | null | undefined): Promise<File64> => {
   const d = await readBill(f ?? null);
@@ -37,17 +37,20 @@ export async function readBackground(fd: FormData, parts: { school?: boolean; ex
   const files = (k: string) => fd.getAll(k);
   const out: Background = { deleteDocs: fd.getAll('doc_del').map(String).filter(Boolean) };
   if (parts.school) {
-    const name = txt(fd.get('sc_name') as string | undefined);
-    const anything = ['sc_address', 'sc_standard', 'sc_total', 'sc_obtained', 'sc_tc'].some((k) => txt(fd.get(k) as string | undefined));
-    if (!name && anything) throw new Error('School details: enter the school name');
-    if (name) {
-      const total = num(fd.get('sc_total') as string), obtained = num(fd.get('sc_obtained') as string);
-      if (total !== null && !(total > 0)) throw new Error('School details: total marks must be more than 0');
-      if (obtained !== null && (obtained < 0 || (total !== null && obtained > total))) throw new Error('School details: obtained marks cannot be more than the total marks');
-      out.school = { id: txt(fd.get('sc_id') as string), school_name: name, address: txt(fd.get('sc_address') as string), medium_code: txt(fd.get('sc_medium') as string),
-        board_code: txt(fd.get('sc_board') as string), standard: txt(fd.get('sc_standard') as string), total_marks: total, obtained_marks: obtained,
-        tc_number: txt(fd.get('sc_tc') as string), tc_file: await file64(fd.get('sc_file')) };
-    } else out.school = null;
+    const [id, nm, ad, me, bo, st, tt, ob, tc] = [g('sc_id'), g('sc_name'), g('sc_address'), g('sc_medium'), g('sc_board'), g('sc_standard'), g('sc_total'), g('sc_obtained'), g('sc_tc')];
+    const sf = files('sc_file');
+    out.schools = [];
+    for (let i = 0; i < nm.length; i++) {
+      const name = txt(nm[i]);
+      const anything = [ad[i], st[i], tt[i], ob[i], tc[i]].some((v) => txt(v));
+      if (!name && !anything) continue;
+      if (!name) throw new Error('School details: every row needs the school name');
+      const total = num(tt[i]), obtained = num(ob[i]);
+      if (total !== null && !(total > 0)) throw new Error(`${name}: total marks must be more than 0`);
+      if (obtained !== null && (obtained < 0 || (total !== null && obtained > total))) throw new Error(`${name}: obtained marks cannot be more than the total marks`);
+      out.schools.push({ id: txt(id[i]), school_name: name, address: txt(ad[i]), medium_code: txt(me[i]), board_code: txt(bo[i]), standard: txt(st[i]),
+        total_marks: total, obtained_marks: obtained, tc_number: txt(tc[i]), tc_file: await file64(sf[i]) });
+    }
   }
   if (parts.experience) {
     const [id, co, ad, de, fr, to] = [g('ex_id'), g('ex_company'), g('ex_address'), g('ex_designation'), g('ex_from'), g('ex_to')];
@@ -86,15 +89,17 @@ async function putDoc(tx: Tx, personId: string, refTable: string, refId: string,
 /** Saves the sections that were read: rows not sent any more are removed (with their documents). */
 export async function saveBackground(tx: Tx, personId: string, b: Background, by: string) {
   if (b.deleteDocs?.length) await tx`delete from person_document where person_id = ${personId} and id in ${tx(b.deleteDocs)}`;
-  if (b.school !== undefined) {
-    const s = b.school;
-    if (!s) { await tx`delete from person_document where person_id = ${personId} and ref_table = 'person_school'`; await tx`delete from person_school where person_id = ${personId}`; }
-    else {
-      const v = { school_name: s.school_name, address: s.address, medium_code: s.medium_code, board_code: s.board_code, standard: s.standard, total_marks: s.total_marks, obtained_marks: s.obtained_marks, tc_number: s.tc_number };
-      const [cur] = await tx`select id from person_school where person_id = ${personId} order by seq, id limit 1`;
-      const id = cur ? String(cur.id) : String((await tx`insert into person_school ${tx({ ...v, person_id: personId, created_by: by })} returning id`)[0].id);
-      if (cur) await tx`update person_school set ${tx(v)} where id = ${id}`;
-      await putDoc(tx, personId, 'person_school', id, 'TC', s.tc_file, by);
+  const schools = b.schools ?? (b.school === undefined ? undefined : b.school ? [b.school] : []); // older requests carry one school
+  if (schools) {
+    const keep = schools.map((r) => r.id).filter(Boolean) as string[];
+    const gone = await tx`delete from person_school where person_id = ${personId} ${keep.length ? tx`and id not in ${tx(keep)}` : tx``} returning id`;
+    if (gone.length) await tx`delete from person_document where ref_table = 'person_school' and ref_id in ${tx(gone.map((r) => r.id))}`;
+    for (const [i, s] of schools.entries()) {
+      const v = { school_name: s.school_name, address: s.address, medium_code: s.medium_code, board_code: s.board_code, standard: s.standard, total_marks: s.total_marks, obtained_marks: s.obtained_marks, tc_number: s.tc_number, seq: i + 1 };
+      let id = s.id;
+      if (id && (await tx`update person_school set ${tx(v)} where id = ${id} and person_id = ${personId} returning id`).length) { /* updated */ }
+      else id = String((await tx`insert into person_school ${tx({ ...v, person_id: personId, created_by: by })} returning id`)[0].id);
+      await putDoc(tx, personId, 'person_school', id!, 'TC', s.tc_file, by);
     }
   }
   if (b.experience) {
@@ -126,9 +131,9 @@ export async function saveBackground(tx: Tx, personId: string, b: Background, by
 
 /** What a profile tab / form needs to show the sections again. */
 export async function loadBackground(personId: string) {
-  const [school] = await sql`select * from person_school where person_id = ${personId} order by seq, id limit 1`;
+  const schools = await sql`select * from person_school where person_id = ${personId} order by seq, id`;
   const experience = await sql`select * from person_experience where person_id = ${personId} order by seq, from_date`;
   const education = await sql`select * from person_education where person_id = ${personId} order by seq, id`;
   const docs = await sql`select id, ref_table, ref_id, doc_kind, file_name from person_document where person_id = ${personId} order by id`;
-  return { school: school ?? null, experience, education, docs };
+  return { schools, experience, education, docs };
 }

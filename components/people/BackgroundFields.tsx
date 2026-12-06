@@ -25,24 +25,36 @@ const years = (from: string, to: string) => {
 };
 const ym = (m: number) => `${Math.floor(m / 12)} yr${Math.floor(m / 12) === 1 ? '' : 's'}${m % 12 ? ` ${m % 12} mo${m % 12 === 1 ? '' : 's'}` : ''}`;
 
-/** A student's school: name, address, medium, board, standard, marks with the percentage worked out, TC number and TC. */
-export function SchoolFields({ row, mediums, boards, docs = [] }: { row?: Row | null; mediums: Opt[]; boards: Opt[]; docs?: Doc[] }) {
+/** One school: name, address, medium, board, standard, marks with the percentage worked out, TC number and TC. */
+function SchoolRow({ row, mediums, boards, docs, onRemove, n }: { row: Row; mediums: Opt[]; boards: Opt[]; docs: Doc[]; onRemove: () => void; n: number }) {
   const [total, setTotal] = useState<string>(row?.total_marks != null ? String(Number(row.total_marks)) : '');
   const [got, setGot] = useState<string>(row?.obtained_marks != null ? String(Number(row.obtained_marks)) : '');
   const pct = Number(total) > 0 && got !== '' ? Math.round((Number(got) / Number(total)) * 10000) / 100 : null;
   return (
-    <div className="grid gap-3 sm:grid-cols-4" data-school>
+    <div className="grid gap-3 rounded-md border border-slate-200 p-2 sm:grid-cols-4" data-school-row>
       <input type="hidden" name="sc_id" value={row?.id ?? ''} />
-      <L t="School Name" className="sm:col-span-2"><input name="sc_name" defaultValue={row?.school_name ?? ''} className="input" /></L>
+      <L t="School Name" className="sm:col-span-2"><input name="sc_name" defaultValue={row?.school_name ?? ''} className="input" aria-label={`School ${n} name`} /></L>
       <L t="Standard"><input name="sc_standard" defaultValue={row?.standard ?? ''} className="input" placeholder="e.g. 8th" /></L>
-      <L t="Medium"><select name="sc_medium" defaultValue={row?.medium_code ?? ''} className="input"><option value="">—</option>{mediums.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></L>
+      <div className="flex items-end gap-2"><L t="Medium" className="flex-1"><select name="sc_medium" defaultValue={row?.medium_code ?? ''} className="input"><option value="">—</option>{mediums.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></L>
+        <button type="button" className="btn btn-sm mb-0.5" aria-label="Remove school" onClick={onRemove}>✕</button></div>
       <L t="Address" className="sm:col-span-2"><input name="sc_address" defaultValue={row?.address ?? ''} className="input" /></L>
       <L t="Education Board"><select name="sc_board" defaultValue={row?.board_code ?? ''} className="input"><option value="">—</option>{boards.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></L>
       <L t="TC Number"><input name="sc_tc" defaultValue={row?.tc_number ?? ''} className="input" /></L>
       <L t="Total Marks"><input name="sc_total" type="number" min={1} step="0.01" value={total} onChange={(e) => setTotal(e.target.value)} className="input" /></L>
       <L t="Obtained Marks"><input name="sc_obtained" type="number" min={0} step="0.01" max={total || undefined} value={got} onChange={(e) => setGot(e.target.value)} className="input" /></L>
-      <L t="Obtained %"><input value={pct === null ? '' : `${pct}%`} readOnly className="input bg-slate-50 font-semibold" aria-label="Obtained percent" data-percent /></L>
+      <L t="Obtained %"><input value={pct === null ? '' : `${pct}%`} readOnly className="input bg-slate-50 font-semibold" aria-label={`School ${n} percent`} data-percent /></L>
       <L t="Attachment (TC / mark sheet)"><input type="file" name="sc_file" accept="image/*,application/pdf" className="input" /><DocLink docs={docs} table="person_school" id={row?.id} kind="TC" /></L>
+    </div>
+  );
+}
+
+/** A student's schools – as many as needed (e.g. earlier and current school). */
+export function SchoolRows({ rows = [], mediums, boards, docs = [], startWithOne = false }: { rows?: Row[]; mediums: Opt[]; boards: Opt[]; docs?: Doc[]; startWithOne?: boolean }) {
+  const [list, setList] = useState<Row[]>(rows.length ? rows.map((r) => ({ ...r, k: String(r.id) })) : startWithOne ? [{ k: 'n0', id: '' }] : []);
+  return (
+    <div className="space-y-2" data-school>
+      {list.map((r, i) => <SchoolRow key={r.k} row={r} n={i + 1} mediums={mediums} boards={boards} docs={docs} onRemove={() => setList(list.filter((x) => x.k !== r.k))} />)}
+      <button type="button" className="btn btn-sm" onClick={() => setList([...list, { k: `n${Date.now()}`, id: '' }])}>+ Add school</button>
     </div>
   );
 }
