@@ -26,7 +26,7 @@ export default async function StudentAttendance({ searchParams }: { searchParams
   const dayNames = Object.fromEntries((await lookupOptions('DAY_OF_WEEK', date)).map((d) => [d.value, d.label]));
   const blocked = date > range.max ? 'Attendance cannot be marked for a future date.'
     : range.min && date < range.min ? `Attendance can be marked only for the last ${range.days} day(s), from ${fmtDate(range.min)}. Older dates are shown read-only.`
-    : cls ? await notTrainingDayReason(cls.split(':')[0], date) : null;
+    : cls ? await notTrainingDayReason(cls.split(':')[0], date, cls.split(':')[1]) : null;
   let rows: any[] = [];
   if (cls) {
     const [c, sec] = cls.split(':');

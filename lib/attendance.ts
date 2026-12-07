@@ -53,7 +53,10 @@ export async function trainingDays(classId: string, date: string) {
 }
 
 /** Null when attendance may be taken on that date for the class; otherwise the reason. */
-export async function notTrainingDayReason(classId: string, date: string) {
+export async function notTrainingDayReason(classId: string, date: string, sectionId?: string | null) {
+  const { holidayFor } = await import('./calendar');
+  const holiday = await holidayFor(classId, sectionId, date);
+  if (holiday) return `${fmt(date)} is a holiday (${holiday}) – attendance is not taken.`;
   const { name, codes } = await trainingDays(classId, date);
   if (!codes.length || codes.includes(dayCode(date))) return null;
   const names = Object.fromEntries((await sql`select lookup_code, meaning from lookup_value where lookup_type = 'DAY_OF_WEEK'`).map((r) => [r.lookup_code, r.meaning]));

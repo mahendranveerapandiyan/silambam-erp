@@ -13,6 +13,7 @@ const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oc
 const COLORS: Record<string, string> = { P: 'bg-green-500', L: 'bg-amber-400', A: 'bg-red-500', LV: 'bg-blue-400', HD: 'bg-yellow-300', H: 'bg-gray-300' };
 
 import { attendanceWeights, trainingDays, dayCode } from '@/lib/attendance';
+import { holidaysForClass } from '@/lib/calendar';
 export default async function Report({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_ATTENDANCE_REPORT_PRV');
   const sp = await searchParams;
@@ -41,7 +42,8 @@ export default async function Report({ searchParams }: { searchParams: SP }) {
   // counting follows Attendance Settings (what each status counts as, half-day value)
   const { tags, half } = await attendanceWeights(u.enterpriseId);
   const training = cls ? await trainingDays(cls.split(':')[0], end) : null;
-  const isTraining = (d: string) => !training || !training.codes.length || training.codes.includes(dayCode(d));
+  const holidays = cls ? await holidaysForClass(cls.split(':')[0], cls.split(':')[1], start, end) : new Map<string, string>();
+  const isTraining = (d: string) => !holidays.has(d) && (!training || !training.codes.length || training.codes.includes(dayCode(d)));
   return (
     <div>
       <PageHeader title="Attendance Report" subtitle={`Class register · ${rangeLabel({ from: start, to: end })}`} actions={<PrintButton />} />
@@ -54,7 +56,7 @@ export default async function Report({ searchParams }: { searchParams: SP }) {
       {cls && (
         <div className="card overflow-x-auto">
           <table className="tbl text-xs">
-            <thead><tr><th>Student</th>{days.map((d) => <th key={d} className={`!px-1 text-center ${isTraining(d) ? '' : 'bg-slate-100 text-slate-400'}`} title={isTraining(d) ? undefined : 'Not a training day'}>{+d.slice(8)}{(d === start || d.endsWith('-01')) && <div className="text-[9px] font-normal">{MONS[+d.slice(5, 7) - 1]}</div>}</th>)}<th>P</th><th>A</th><th>%</th></tr></thead>
+            <thead><tr><th>Student</th>{days.map((d) => <th key={d} className={`!px-1 text-center ${holidays.has(d) ? 'bg-red-50 text-red-700' : isTraining(d) ? '' : 'bg-slate-100 text-slate-400'}`} title={holidays.get(d) ? `Holiday – ${holidays.get(d)}` : isTraining(d) ? undefined : 'Not a training day'}>{+d.slice(8)}{(d === start || d.endsWith('-01')) && <div className="text-[9px] font-normal">{MONS[+d.slice(5, 7) - 1]}</div>}</th>)}<th>P</th><th>A</th><th>%</th></tr></thead>
             <tbody>{students.map((st) => {
               let p = 0, a = 0, h = 0;
               return (
@@ -63,7 +65,7 @@ export default async function Report({ searchParams }: { searchParams: SP }) {
                   {days.map((d) => {
                     const m = marks.get(`${st.person_id}|${d}`);
                     if (m) { const t = tags[m]; if (t === 'PRESENT') p++; else if (t === 'ABSENT') a++; else if (t === 'HALF') h++; }
-                    return <td key={d} className={`!px-0.5 text-center ${isTraining(d) ? '' : 'bg-slate-100'}`} title={m}>{m && <span className={`inline-block h-4 w-4 rounded-sm text-[9px] leading-4 text-white ${COLORS[m] ?? 'bg-gray-400'}`}>{m[0]}</span>}</td>;
+                    return <td key={d} className={`!px-0.5 text-center ${holidays.has(d) ? 'bg-red-50' : isTraining(d) ? '' : 'bg-slate-100'}`} title={m}>{m && <span className={`inline-block h-4 w-4 rounded-sm text-[9px] leading-4 text-white ${COLORS[m] ?? 'bg-gray-400'}`}>{m[0]}</span>}</td>;
                   })}
                   <td>{p + h * half}</td><td>{a + h * (1 - half)}</td><td className="font-semibold">{p + a + h ? Math.round(((p + h * half) / (p + a + h)) * 100) : '–'}%</td>
                 </tr>);

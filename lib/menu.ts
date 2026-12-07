@@ -8,7 +8,7 @@ const lk = (t: string, label: string, priv: string): MenuItem => ({ label, href:
 const st = (k: string, label: string, priv: string): MenuItem => ({ label, href: `/setup/${k}`, priv });
 
 export const MENU: MenuGroup[] = [
-  { label: 'Home', items: [{ label: 'Dashboard', href: '/', priv: 'CD_DASHBOARD_PRV' }, { label: 'My Profile & QR', href: '/me', priv: 'CD_MY_PROFILE_PRV' }, { label: 'Portal', href: '/portal', priv: 'CD_PORTAL_PRV' }] },
+  { label: 'Home', items: [{ label: 'Dashboard', href: '/', priv: 'CD_DASHBOARD_PRV' }, { label: 'My Profile & QR', href: '/me', priv: 'CD_MY_PROFILE_PRV' }, { label: 'Calendar', href: '/calendar', priv: 'CD_CALENDAR_PRV' }, { label: 'Portal', href: '/portal', priv: 'CD_PORTAL_PRV' }] },
   {
     label: 'Students',
     items: [

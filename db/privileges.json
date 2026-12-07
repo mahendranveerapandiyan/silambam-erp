@@ -32,6 +32,26 @@
   "seq": 25
  },
  {
+  "code": "CD_CALENDAR_PRV",
+  "name": "Calendar (holidays & events)",
+  "module": "Home",
+  "defaults": {
+   "INCHARGE": "R",
+   "ACCOUNTANT": "R",
+   "STAFF": "R"
+  },
+  "seq": 26
+ },
+ {
+  "code": "CD_CALENDAR_EVENT_PRV",
+  "name": "Create calendar events & holidays (without 'all students' access: own classes only)",
+  "module": "Home",
+  "defaults": {
+   "INCHARGE": "W"
+  },
+  "seq": 27
+ },
+ {
   "code": "CD_PORTAL_PRV",
   "name": "Parent / Student Portal",
   "module": "Home",

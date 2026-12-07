@@ -14,7 +14,7 @@ export async function saveStudentAttendance(fd: FormData) {
     await assertMarkableDate(u, 'STUDENT', date);
     const [classId, sectionId] = o.cls.split(':');
     if (!(await myClasses(u, date)).some((c) => String(c.class_id) === classId && String(c.section_id) === sectionId)) throw new Error('Not your class on this date');
-    const notTraining = await notTrainingDayReason(classId, date);
+    const notTraining = await notTrainingDayReason(classId, date, sectionId);
     if (notTraining) throw new Error(notTraining);
     const times = (await attendanceSettings(u.enterpriseId)).capture_student_times;
     const ts = (t: string | null) => (times && t ? `${date}T${t}:00+05:30` : null);
@@ -92,7 +92,7 @@ export async function scanAttendance(mode: 'STUDENT' | 'STAFF', code: string): P
   if (mode === 'STUDENT') {
     const [allowed] = await sql`select 1 from assignment_f af where af.id = ${p.assignment_id} and ${date}::date between af.effective_start_date and af.effective_end_date ${studentScopeSql(u, date)}`;
     if (!allowed) return { ok: false, ...who, message: 'Student is not in your class' };
-    const notTraining = p.class_id ? await notTrainingDayReason(String(p.class_id), date) : null;
+    const notTraining = p.class_id ? await notTrainingDayReason(String(p.class_id), date, p.section_id ? String(p.section_id) : null) : null;
     if (notTraining) return { ok: false, ...who, message: notTraining };
     const times = (await attendanceSettings(u.enterpriseId)).capture_student_times;
     const [ex] = await sql`select status_code, check_in_time, check_out_time from student_attendance where person_id = ${p.person_id} and attendance_date = ${date}`;

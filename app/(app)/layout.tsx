@@ -9,11 +9,13 @@ import { NavLinks } from '@/components/NavLinks';
 import { Icon } from '@/components/icons';
 import { Bell } from '@/components/Bell';
 import { maybeSendItemReminders } from '@/lib/itemRequests';
+import { maybeSendCalendarReminders } from '@/lib/calendar';
 import { logout } from '../actions';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   await maybeSendItemReminders(); // Item Pass due-date reminders (throttled)
+  await maybeSendCalendarReminders(); // holiday / event reminders (throttled)
   // portal-only users (parents / students) use the separate portal layout
   if (!can(u, 'CD_DASHBOARD_PRV') && !can(u, 'CD_MY_PROFILE_PRV') && can(u, 'CD_PORTAL_PRV')) redirect('/portal');
   const ent = await enterpriseInfo(u.enterpriseId);

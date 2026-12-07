@@ -7,6 +7,9 @@ import { lk } from '@/lib/lookups';
 import { paymentQrsFor, totals } from '@/lib/fees';
 import { fmtDate, money, todayISO, monthEndISO } from '@/lib/util';
 import { Badge, Empty, Flash, STATUS_COLOR, type SP, s } from '@/components/ui';
+import { eventsFor } from '@/lib/calendar';
+import { whenText, eventColor } from '@/components/CalendarView';
+import { addDays } from '@/lib/util';
 
 export default async function Portal({ searchParams }: { searchParams: SP }) {
   const u = await requirePriv('CD_PORTAL_PRV');
@@ -33,6 +36,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
   const payments = await sql`select * from fee_payment where person_id = ${id} and status_code = 'ACTIVE' order by payment_date desc limit 20`;
   const qrs = await paymentQrsFor(id, today);
   const exams = await sql`select c.*, e.name, e.exam_date, e.exam_type_code, e.status_code exam_status from exam_candidate c join exam e on e.id = c.exam_id where c.person_id = ${id} order by e.exam_date desc`;
+  const upcoming = (await eventsFor(u, today, addDays(today, 45))).slice(0, 6);
   const events = await sql`select ep.*, e.name, e.start_date, e.venue, e.event_type_code from event_participant ep join event e on e.id = ep.event_id where ep.person_id = ${id} order by e.start_date desc`;
 
   return (
@@ -47,6 +51,12 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
           <div className="text-sm">Grade: <b>{a?.grade_name ?? '—'}</b> · Fee plan: {L('FEE_FREQUENCY', a?.fee_frequency_code)} · {a?.status_name && <Badge color={STATUS_COLOR[a.system_status_code]}>{a.status_name}</Badge>}</div>
         </div>
         <img src={`/api/qr/${id}`} alt="Attendance QR" className="h-24 w-24" title="Attendance QR" />
+      </div>
+      <div className="card" data-portal-upcoming>
+        <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Holidays &amp; Events</h2><Link href="/portal/calendar" className="btn btn-sm">Open calendar</Link></div>
+        {upcoming.length ? <ul className="space-y-1 text-sm">{upcoming.map((e) => <li key={e.id}><Link href={`/portal/calendar?m=${String(e.start_date).slice(0, 7)}&e=${e.id}`} className="flex flex-wrap items-center gap-2">
+          <span className={`rounded border px-1.5 text-xs ${eventColor(e)}`}>{e.type_tag === 'HOLIDAY' ? 'Holiday' : e.type_name}</span><b>{e.title}</b><span className="text-slate-500">{whenText(e)}</span></Link></li>)}</ul>
+          : <p className="muted">Nothing coming up in the next 45 days.</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="card"><div className="text-xs font-semibold uppercase text-gray-500">Attendance this month</div><div className="text-xl font-bold">{pct(thisMonth) ?? '—'}{pct(thisMonth) !== null && '%'}</div><div className="muted">{thisMonth.length} day(s) recorded</div></div>

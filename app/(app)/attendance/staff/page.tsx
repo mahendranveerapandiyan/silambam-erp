@@ -9,6 +9,7 @@ import { todayISO, fmtDate } from '@/lib/util';
 import { PageHeader, Flash, Select, Back, Badge, Empty, type SP, s, here } from '@/components/ui';
 import { AutoSubmit } from '@/components/client';
 import { markableRange, attendanceSettings } from '@/lib/attendance';
+import { staffHoliday } from '@/lib/calendar';
 import { saveStaffAttendance } from '../actions';
 
 const hhmm = (t: any) => (t ? new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '');
@@ -21,6 +22,7 @@ export default async function StaffAttendance({ searchParams }: { searchParams: 
   const bu = s(sp.bu);
   const [statuses, bus] = [await lookupOptions('ATTENDANCE_STATUS', date), await refOptions('business-units', u.enterpriseId, date)];
   const times = (await attendanceSettings(u.enterpriseId)).capture_staff_times;
+  const holiday = await staffHoliday(u.enterpriseId, date, bu);
   const outOfRange = date > range.max ? 'Attendance cannot be marked for a future date.' : range.min && date < range.min ? `Staff attendance can be marked only for the last ${range.days} day(s), from ${fmtDate(range.min)}. Older dates are shown read-only.` : null;
   const rows = await sql`
     select a.person_id, a.assignment_number, ${fullName()} full_name, ${nm('job', 'af.job_id', date)} job_name, coalesce(${nm('branch', 'af.branch_id', date)}, ${nm('business_unit', 'af.business_unit_id', date)}) bu_name,
@@ -41,6 +43,7 @@ export default async function StaffAttendance({ searchParams }: { searchParams: 
         <Select name="bu" options={bus} value={bu} empty="All business units" className="input max-w-xs" />
         <AutoSubmit />
       </form>
+      {holiday && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900" data-holiday>Holiday: <b>{holiday}</b>. Staff attendance can still be recorded for anyone working today.</div>}
       {outOfRange && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{outOfRange}</div>}
       <form action={saveStaffAttendance} className="card overflow-x-auto">
         <Back to={here('/attendance/staff', { date, bu: bu ?? '' })} />
