@@ -79,6 +79,13 @@
   "seq": 50
  },
  {
+  "code": "CD_STUDENT_BULK_PRV",
+  "name": "Students – bulk upload (Excel) and mass actions",
+  "defaults": {},
+  "module": "Students",
+  "seq": 51
+ },
+ {
   "code": "CD_STUDENT_ACTION_PRV",
   "name": "Student Actions (promote, transfer, withdraw, dates)",
   "module": "Students",
@@ -196,6 +203,13 @@
   "module": "Staff",
   "defaults": {},
   "seq": 210
+ },
+ {
+  "code": "CD_STAFF_BULK_PRV",
+  "name": "Staff – bulk upload (Excel) and mass actions",
+  "defaults": {},
+  "module": "Staff",
+  "seq": 211
  },
  {
   "code": "CD_STAFF_ACTION_PRV",

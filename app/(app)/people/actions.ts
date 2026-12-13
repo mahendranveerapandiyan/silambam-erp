@@ -19,7 +19,7 @@ import { studentChanged } from '@/lib/notifications';
 import { itemsWithStaff } from '@/lib/itemRequests';
 import { hireFacts } from '@/lib/approvalFacts';
 import { readBackground, saveBackground } from '@/lib/background';
-import type { HirePayload } from '@/lib/approvalHandlers';
+import { submitHire } from '@/lib/hireSubmit';
 
 const dirPriv = (k: PersonKind) => (k === 'STUDENT' ? 'CD_STUDENT_DIRECTORY_PRV' : 'CD_STAFF_DIRECTORY_PRV');
 const actPriv = (k: PersonKind) => (k === 'STUDENT' ? 'CD_STUDENT_ACTION_PRV' : 'CD_STAFF_ACTION_PRV');
@@ -47,43 +47,6 @@ export async function hirePerson(kind: PersonKind, fd: FormData) {
     await sql.begin(async (tx) => { r = await hireInTx(tx, u, kind, o, x); });
     return { to: `${base(kind)}/${r.personId}`, msg: r.msg };
   });
-}
-
-/**
- * Send a hire / admission for approval. The form is checked first by doing the
- * hire and rolling it back, so mistakes show now rather than at approval;
- * temporary passwords are stored hashed.
- */
-async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, string | null>, x: HireExtras, process: 'STUDENT_ADMISSION' | 'STAFF_HIRE') {
-  class DryRunOk extends Error {}
-  try {
-    await sql.begin(async (tx) => { await hireInTx(tx, u, kind, o, x); throw new DryRunOk(); });
-  } catch (e) {
-    if (!(e instanceof DryRunOk)) throw e;
-  }
-  const form = { ...o };
-  for (const k of ['parent_password', 'login_password']) form[k] = await hashForRequest(form[k]);
-  const name = [o.first_name, o.last_name].filter(Boolean).join(' ') || o.existing_person_number || 'New person';
-  const placement = kind === 'STUDENT' && o.class_id
-    ? (await sql`select (select name from class_f where id = ${o.class_id} order by effective_start_date desc limit 1) c,
-        (select name from section_f where id = ${o.section_id} order by effective_start_date desc limit 1) s`)[0]
-    : null;
-  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background, siblings: x.siblings, assignmentAttributes: x.assignmentAttributes };
-  const facts = await hireFacts(o);
-  const r = await sql.begin((tx) => submitRequest(tx, u, {
-    process, payload, facts,
-    title: `${kind === 'STUDENT' ? 'Admission' : 'Hire'}: ${name}`,
-    summary: [placement ? `${placement.c} › ${placement.s}` : null, `from ${o.hire_date}`, o.fee_amount ? `fee ${o.fee_amount} (${o.fee_frequency_code})` : null].filter(Boolean).join(' · '),
-  }));
-  if (!r) {
-    // a "No approval required" rule matched: do it now
-    let done = { personId: '', msg: '' };
-    await sql.begin(async (tx) => { done = await hireInTx(tx, u, kind, o, x); });
-    return { to: `${base(kind)}/${done.personId}`, msg: `${done.msg} No approval was required.` };
-  }
-  const [done] = r.status === 'APPROVED' ? await sql`select result_ref, result_message from approval_request where id = ${r.id}` : [];
-  if (done?.result_ref) return { to: `${base(kind)}/${done.result_ref}`, msg: `${done.result_message} (no approver was needed)` };
-  return { to: `/approvals/requests/${r.id}`, msg: `The ${kind === 'STUDENT' ? 'admission' : 'hire'} of ${name} has been submitted for approval.` };
 }
 
 /** Photo, additional fields and login roles of a hire / admission form. */
@@ -173,48 +136,9 @@ export async function saveContact(kind: PersonKind, personId: string, contactId:
 export async function assignmentAction(kind: PersonKind, personId: string, fd: FormData) {
   const u = await requirePriv(actPriv(kind), 'WRITE');
   await act(backOf(fd), async () => {
-    const o = formObj(fd);
-    const date = o.effective_date;
-    if (!date || !o.action_id) throw new Error('Action and effective date are required');
-    await guard(u, kind, personId, date);
-    await assertStudentEdit(u, kind, 'ASSIGNMENT');
-    const action = await actionInfo(o.action_id, date);
-    if (action.person_category !== kind) throw new Error('This action does not apply here');
-    const [a] = await sql`select id from assignment where person_id = ${personId} and assignment_type = ${kind}`;
-    if (!a) throw new Error('No assignment found');
-    const [cur] = await sql`select af.*, st.system_status_code from assignment_f af
-      left join assignment_status_f st on st.id = af.assignment_status_id and ${date}::date between st.effective_start_date and st.effective_end_date
-      where af.id = ${a.id} and ${date}::date between af.effective_start_date and af.effective_end_date`;
-    if (!cur) throw new Error(`No assignment version is effective on ${date}`);
-    const correcting = o.mode === 'CORRECT';
-    const [first] = await sql`select min(effective_start_date) d from assignment_f where id = ${a.id}`;
-    const firstVersion = cur.effective_start_date === first.d;
-    // the first version is the hire / admission: correcting it keeps a hire action, and only it may have one
-    if (correcting && firstVersion && action.action_type_code !== 'HIRE')
-      throw new Error(`This is the ${kind === 'STUDENT' ? 'admission' : 'hire'} version – it can only be corrected with a ${kind === 'STUDENT' ? 'admission' : 'hire'} action.`);
-    if (action.action_type_code === 'HIRE' && !(correcting && firstVersion)) throw new Error('Use Re-admission / Rehire for a person who already has a record.');
-    if (action.action_type_code === 'REHIRE' && cur.system_status_code !== 'INACTIVE') throw new Error('Rehire / Re-admission is only for inactive records.');
-    if (cur.system_status_code === 'INACTIVE' && action.action_type_code !== 'REHIRE' && !correcting) throw new Error('This record is inactive. Use Re-admission / Rehire first.');
-    const terminating = action.action_type_code === 'TERMINATION';
-    if (terminating && kind === 'STAFF') {
-      const out = await itemsWithStaff(personId);
-      if (out.length) throw new Error(`Items are still with this staff member: ${out.map((r) => `${r.request_number} (${r.items})`).join('; ')}. Record their surrender on the Item Desk first.`);
-    }
-    if (!terminating) await enforceRequired(u.enterpriseId, `${kind}_ASSIGNMENT`, fd, { skip: ['pb_value', 'nt_value', 'fee_amount'] });
-    const vals: Record<string, any> = terminating ? {} : await assignmentVals(u, kind, o, date, personId);
-    if (!terminating) vals.attributes = await parseAttributes(u.enterpriseId, `${kind}_ASSIGNMENT`, fd, cur.attributes ?? {});
-    await sql.begin((tx) =>
-      dtChange(tx, 'assignment', a.id, date, o.mode === 'CORRECT' ? 'CORRECT' : 'UPDATE', {
-        ...vals,
-        action_id: action.id,
-        action_reason_code: o.action_reason_code,
-        assignment_status_id: o.assignment_status_id ?? action.assignment_status_id ?? cur.assignment_status_id,
-        comments: o.comments,
-      }, u.username),
-    );
-    if (terminating && kind === 'STAFF') await sql`update class_incharge set end_date = ${date} where person_id = ${personId} and end_date > ${date}`;
-    await changed(u, kind, personId, 'ASSIGNMENT', `${action.name} ${correcting ? 'corrected' : 'recorded'} effective ${date}`);
-    return { to: `${base(kind)}/${personId}?tab=assignment`, msg: correcting ? `The ${action.name} record from ${cur.effective_start_date} has been corrected.` : `${action.name} has been recorded effective ${date}.` };
+    const { applyAssignmentAction } = await import('@/lib/assignmentActions');
+    const r = await applyAssignmentAction(u, kind, personId, formObj(fd), { fd });
+    return { to: `${base(kind)}/${personId}?tab=assignment`, msg: r.msg };
   });
 }
 

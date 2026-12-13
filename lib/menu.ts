@@ -14,6 +14,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { label: 'Student Directory', href: '/students', priv: 'CD_STUDENT_DIRECTORY_PRV' },
       { label: 'Add New Student', href: '/students/new', priv: 'CD_STUDENT_ADMISSION_PRV' },
+      { label: 'Bulk Upload (Excel)', href: '/students/bulk', priv: 'CD_STUDENT_BULK_PRV' },
       { label: 'Admission Form', href: '/students/admission-form', priv: 'CD_ADMISSION_FORM_PRV', hideWith: 'CD_STUDENT_ADMISSION_PRV' },
       { label: 'QR ID Cards', href: '/students/cards', priv: 'CD_STUDENT_ID_CARD_PRV' },
     ],
@@ -33,6 +34,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { label: 'Staff Directory', href: '/staff', priv: 'CD_STAFF_DIRECTORY_PRV' },
       { label: 'Hire Staff', href: '/staff/new', priv: 'CD_STAFF_HIRE_PRV' },
+      { label: 'Bulk Upload (Excel)', href: '/staff/bulk', priv: 'CD_STAFF_BULK_PRV' },
       { label: 'Class Incharges', href: '/staff/incharges', priv: 'CD_CLASS_INCHARGE_PRV' },
     ],
   },

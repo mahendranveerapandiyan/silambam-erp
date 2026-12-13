@@ -9,6 +9,7 @@ import { lk } from '@/lib/lookups';
 import { fmtDate } from '@/lib/util';
 import { PageHeader, Flash, Badge, Empty, Select, STATUS_COLOR, s } from '../ui';
 import { AutoSubmit } from '../client';
+import { SelectAll } from '../SelectAll';
 
 export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: PersonKind; asOf: string; sp: Record<string, any> }) {
   const ctl = await enterpriseControls(u);
@@ -21,11 +22,12 @@ export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: 
   const [bus, branches, classes, grades, L] = [await refOptions('business-units', u.enterpriseId, asOf), await refOptions('branches', u.enterpriseId, asOf), await refOptions('classes', u.enterpriseId, asOf), await refOptions('student-grades', u.enterpriseId, asOf), await lk()];
   const stu = kind === 'STUDENT';
   const base = stu ? '/students' : '/staff';
+  const bulk = can(u, stu ? 'CD_STUDENT_BULK_PRV' : 'CD_STAFF_BULK_PRV', 'WRITE');
   return (
     <div>
       <PageHeader title={stu ? 'Student Directory' : 'Staff Directory'} subtitle={`${total} record(s) as of ${fmtDate(asOf)}${stu && !seesAllStudents(u) ? ' · your classes only' : ''}`}
         actions={can(u, stu ? 'CD_STUDENT_ADMISSION_PRV' : 'CD_STAFF_HIRE_PRV', 'WRITE')
-          ? <Link href={`${base}/new`} className="btn btn-primary">{stu ? '+ Add New Student' : '+ Hire Staff'}</Link>
+          ? <>{bulk && <Link href={`${base}/bulk`} className="btn">Bulk Upload (Excel)</Link>}<Link href={`${base}/new`} className="btn btn-primary">{stu ? '+ Add New Student' : '+ Hire Staff'}</Link></>
           : stu && can(u, 'CD_ADMISSION_FORM_PRV', 'WRITE') ? (ctl.admissionOff
             ? <span className="btn btn-primary cursor-not-allowed opacity-50" aria-disabled="true" title={ADMISSION_OFF_NOTE}>+ Admission Form</span>
             : <Link href="/students/admission-form" className="btn btn-primary">+ Admission Form</Link>) : null} />
@@ -42,16 +44,24 @@ export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: 
           </select>
           <AutoSubmit />
         </form>
-        <div className="overflow-x-auto">
+        <form action={`${base}/mass`} method="get" className="overflow-x-auto" data-people-list>
+          {bulk && rows.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="muted">Ticked: <b data-selected-count>0</b></span>
+              <button className="btn btn-sm" data-needs-selection disabled>Mass action ▸</button>
+              <span className="muted">Tick people on this page, then choose what to do for all of them.</span>
+            </div>
+          )}
           <table className="tbl">
             <thead>
-              <tr><th></th><th>{stu ? 'Student No.' : 'Staff No.'}</th><th>Name</th><th>Phone</th><th>Branch</th>
+              <tr>{bulk && <th className="w-8"><SelectAll name="ids" /></th>}<th></th><th>{stu ? 'Student No.' : 'Staff No.'}</th><th>Name</th><th>Phone</th><th>Branch</th>
                 {stu ? <><th>Class › Section</th><th>Grade</th><th>Fee Freq.</th></> : <><th>Job</th><th>Department</th><th>Type</th></>}
                 <th>Status</th><th>Since</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.assignment_id}>
+                  {bulk && <td><input type="checkbox" name="ids" value={String(r.person_id)} aria-label={`Tick ${r.full_name}`} /></td>}
                   <td className="w-10">{r.has_photo ? <img src={`/api/photo/${r.person_id}`} alt="" loading="lazy" className="h-8 w-8 rounded-full object-cover" /> : <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/10 text-xs font-bold">{r.full_name?.[0]}</div>}</td>
                   <td><Link className="link" href={`${base}/${r.person_id}`}>{r.assignment_number}</Link></td>
                   <td>{r.full_name}</td>
@@ -66,7 +76,7 @@ export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: 
             </tbody>
           </table>
           {!rows.length && <Empty />}
-        </div>
+        </form>
         {pages > 1 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="muted">Page {page} of {pages}</span>
