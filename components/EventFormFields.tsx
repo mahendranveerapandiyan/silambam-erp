@@ -5,7 +5,7 @@ import { Field } from './ui';
 type Opt = { value: string; label: string };
 
 /** Fields of a calendar entry (new / edit). */
-export function EventFormFields({ ev, types, targets, chosen = [], allAccess, today }: { ev?: Row | null; types: Opt[]; targets: Opt[]; chosen?: string[]; allAccess: boolean; today: string }) {
+export function EventFormFields({ ev, types, targets, chosen = [], allAccess, today, extra }: { ev?: Row | null; types: Opt[]; targets: Opt[]; chosen?: string[]; allAccess: boolean; today: string; extra?: React.ReactNode }) {
   const t = (x: unknown) => (x ? String(x).slice(0, 5) : '');
   return (
     <div className="space-y-4">
@@ -18,6 +18,7 @@ export function EventFormFields({ ev, types, targets, chosen = [], allAccess, to
         <Field label="Start time" help="Empty = all day"><input type="time" name="start_time" defaultValue={t(ev?.start_time)} className="input" /></Field>
         <Field label="End time"><input type="time" name="end_time" defaultValue={t(ev?.end_time)} className="input" /></Field>
         <Field label="Description / instructions" className="sm:col-span-4"><textarea name="description" rows={3} defaultValue={ev?.description ?? ''} className="input" /></Field>
+        {extra}
       </div>
       <div data-targets>
         <span className="label">{allAccess ? 'Who is it for?' : 'Who is it for? *'}</span>

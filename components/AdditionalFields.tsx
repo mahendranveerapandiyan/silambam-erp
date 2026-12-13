@@ -1,4 +1,4 @@
-import { activeFields } from '@/lib/fields';
+import { activeFields, fieldDisplay } from '@/lib/fields';
 import { datedLookupOptions } from '@/lib/dt';
 import { Field } from './ui';
 import { DatedSelect } from './DatedSelect';
@@ -21,4 +21,13 @@ export async function AdditionalFields({ enterpriseId, context, attributes = {},
     out.push(<Field key={f.field_code} label={`${f.label}${req ? ' *' : ''}`} help={f.help_text ?? undefined}>{input}</Field>);
   }
   return <>{out}</>;
+}
+
+/** The values of a record's additional fields, as "Label: value" (nothing when none are set). */
+export async function AdditionalValues({ enterpriseId, context, attributes, className = 'text-xs text-slate-600' }: { enterpriseId: string; context: string; attributes?: Record<string, any> | null; className?: string }) {
+  const fields = await activeFields(enterpriseId, context);
+  const shown = fields.filter((f) => attributes && attributes[f.field_code] !== undefined && attributes[f.field_code] !== null && attributes[f.field_code] !== '');
+  if (!shown.length) return null;
+  const show = await fieldDisplay(fields);
+  return <div className={className} data-additional-values>{shown.map((f, i) => <span key={f.field_code}>{i ? ' · ' : ''}{f.label}: <b>{show(f, attributes![f.field_code])}</b></span>)}</div>;
 }

@@ -19,6 +19,7 @@ import { UsernamePreview } from '../UsernamePreview';
 import { SchoolRows, ExperienceRows, EducationRows } from './BackgroundFields';
 import { PeriodCalc } from './PeriodCalc';
 import { SiblingFields, ParentLogin } from './SiblingFields';
+import { RequiredMarks } from '../RequiredMarks';
 import { lookupOptions } from '@/lib/lookups';
 
 /**
@@ -149,6 +150,7 @@ export async function HireForm({ u, kind, asOf, sp, request = false }: { u: Sess
             </div>
             <div className="card">
               <h2 className="h2">Parents / Guardian</h2>
+              <RequiredMarks enterpriseId={u.enterpriseId} page="STUDENT_PARENTS" />
               <div className="grid gap-3 md:grid-cols-3">
                 {['Father', 'Mother', 'Guardian'].map((r) => (
                   <div key={r} className="space-y-2 rounded-md bg-black/[0.03] p-3">

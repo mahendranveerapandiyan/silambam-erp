@@ -3,13 +3,18 @@ import { sql } from '@/lib/db';
 import { requirePriv } from '@/lib/auth';
 import { act, backOf, fmtDate } from '@/lib/util';
 import { readEvent, announce, editableEvent } from '@/lib/calendar';
+import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 
 /** Create or change a calendar entry; the people it is for are told (unless "notify" is unticked). */
 export async function saveEvent(fd: FormData) {
   const u = await requirePriv('CD_CALENDAR_EVENT_PRV', 'WRITE');
   const id = typeof fd.get('_id') === 'string' && fd.get('_id') ? String(fd.get('_id')) : null;
   await act(backOf(fd, '/calendar'), async () => {
-    const { v, targets, send } = await readEvent(u, fd);
+    await enforceRequired(u.enterpriseId, 'CALENDAR_EVENT', fd);
+    const { v: base, targets, send } = await readEvent(u, fd);
+    const [prev] = id ? await sql`select attributes from calendar_event where id = ${id} and enterprise_id = ${u.enterpriseId}` : [];
+    const v = { ...base, attributes: (await parseAttributes(u.enterpriseId, 'CALENDAR_EVENT', fd, prev?.attributes ?? {})) as any };
     let n = 0, eventId = id;
     await sql.begin(async (tx) => {
       if (id) {

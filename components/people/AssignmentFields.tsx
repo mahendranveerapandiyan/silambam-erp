@@ -8,6 +8,8 @@ import { activeStaffPeriods } from '@/lib/people';
 import { Field } from '../ui';
 import { DatedSelect } from '../DatedSelect';
 import { PositionAutofill } from '../PositionAutofill';
+import { AdditionalFields } from '../AdditionalFields';
+import { RequiredMarks } from '../RequiredMarks';
 
 /**
  * Student or staff assignment attributes. Every drop-down follows the date
@@ -21,6 +23,7 @@ export async function AssignmentFields({ u, kind, a = {}, showStatus = false, da
   );
   const statuses = await datedRefOptions(kind === 'STUDENT' ? 'student-statuses' : 'staff-statuses', E);
   const personTypes = await datedRefOptions(kind === 'STUDENT' ? 'student-person-types' : 'staff-person-types', E);
+  const extras = <><AdditionalFields enterpriseId={E} context={`${kind}_ASSIGNMENT`} attributes={a.attributes} dateField={dateField} /><RequiredMarks enterpriseId={E} page={`${kind}_ASSIGNMENT`} /></>;
   const status = showStatus && (
     <Field label="Status Override" help="Empty = status defined on the action">{D('assignment_status_id', statuses, null, { empty: '— From action —' })}</Field>
   );
@@ -67,6 +70,7 @@ export async function AssignmentFields({ u, kind, a = {}, showStatus = false, da
         <Field label="Person Type">{D('person_type_id', personTypes, a.person_type_id)}</Field>
         <Field label="Competition Category">{D('competition_category_code', await datedLookupOptions('COMPETITION_CATEGORY'), a.competition_category_code)}</Field>
         {status}
+        {extras}
         {part === 'all' && feeFields}
       </>
     );
@@ -93,6 +97,7 @@ export async function AssignmentFields({ u, kind, a = {}, showStatus = false, da
       <Field label="Payroll Status">{D('payroll_status_code', await datedLookupOptions('PAYROLL_STATUS'), a.payroll_status_code)}</Field>
       <Field label="Person Type">{D('person_type_id', personTypes, a.person_type_id)}</Field>
       {status}
+      {extras}
     </>
   );
 }

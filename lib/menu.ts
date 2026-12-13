@@ -132,6 +132,7 @@ export const MENU: MenuGroup[] = [
       st('business-units', 'Business Units', 'CD_BUSINESS_UNIT_PRV'), st('branches', 'Branches', 'CD_BRANCH_PRV'), st('classes', 'Classes', 'CD_CLASS_PRV'), st('sections', 'Sections', 'CD_SECTION_PRV'),
       { label: 'Lookups', href: '/config/lookups', priv: 'CD_LOOKUP_PRV' },
       { label: 'Additional Fields', href: '/config/fields', priv: 'CD_ADDITIONAL_FIELD_PRV' },
+      { label: 'Mandatory Fields', href: '/config/mandatory-fields', priv: 'CD_FIELD_RULE_PRV' },
       { label: 'Number Generation', href: '/config/numbering', priv: 'CD_NUMBERING_PRV' },
       { label: 'UI Theme', href: '/config/theme', priv: 'CD_THEME_PRV' },
       { label: 'User Name Rules', href: '/config/user-names', priv: 'CD_USER_NAME_RULE_PRV' },

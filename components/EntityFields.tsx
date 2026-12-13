@@ -4,13 +4,17 @@ import { Field } from './ui';
 import { DatedSelect } from './DatedSelect';
 import { AdditionalFields } from './AdditionalFields';
 import { ShowFor } from './client';
+import { fieldRules } from '@/lib/fieldRules';
 
 /**
  * Renders the configurable fields of a registry entity. Lookup and reference
  * drop-downs are date-aware: they follow the date input named `dateField`, so
  * only values effective on that date are offered, with their names on that date.
  */
-export async function EntityFields({ e, values, enterpriseId, dateField }: { e: Entity; values: Record<string, any>; asOf?: string; enterpriseId: string; dateField: string }) {
+export async function EntityFields({ e: e0, values, enterpriseId, dateField }: { e: Entity; values: Record<string, any>; asOf?: string; enterpriseId: string; dateField: string }) {
+  // Configuration › Mandatory Fields can make more fields mandatory
+  const rules = await fieldRules(enterpriseId, `setup:${e0.key}`);
+  const e: Entity = { ...e0, fields: e0.fields.map((f) => ({ ...f, required: f.required || rules[f.name] === 'Y' })) };
   const yesNo = await datedLookupOptions('YES_NO');
   const opts: Record<string, DatedOpt[]> = {};
   for (const f of e.fields) {

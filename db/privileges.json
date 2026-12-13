@@ -590,6 +590,13 @@
   "seq": 680
  },
  {
+  "code": "CD_FIELD_RULE_PRV",
+  "name": "Mandatory Fields (make page fields mandatory or optional)",
+  "module": "Configuration",
+  "defaults": {},
+  "seq": 681
+ },
+ {
   "code": "CD_APPROVAL_RULE_PRV",
   "name": "Approval Rules",
   "module": "Configuration",

@@ -3,6 +3,7 @@ import { Field, Select } from '../ui';
 import { Cascade } from '../client';
 import type { Row } from '@/lib/db';
 import { AdditionalFields } from '../AdditionalFields';
+import { RequiredMarks } from '../RequiredMarks';
 
 export async function PersonFields({ p = {}, asOf, enterpriseId, kind, dateField }: { p?: Row; asOf: string; enterpriseId: string; kind: 'STUDENT' | 'STAFF'; dateField: string }) {
   const L = async (t: string) => lookupOptions(t, asOf);
@@ -40,6 +41,7 @@ export async function PersonFields({ p = {}, asOf, enterpriseId, kind, dateField
       </>}
       <Field label="Medical Notes / Allergies"><input name="medical_notes" defaultValue={p.medical_notes ?? ''} className="input" /></Field>
       <AdditionalFields enterpriseId={enterpriseId} context={kind} attributes={p.attributes} dateField={dateField} />
+      <RequiredMarks enterpriseId={enterpriseId} page={kind} unless="existing_person_number" />
     </>
   );
 }

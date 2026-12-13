@@ -1,4 +1,6 @@
 'use server';
+import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, todayISO, addDays } from '@/lib/util';
@@ -39,8 +41,10 @@ export async function saveTxn(fd: FormData) {
     await assertFinanceOpen(u, date);
     const amount = Number(o.amount);
     if (!(amount > 0)) throw new Error('The amount must be more than 0');
+    await enforceRequired(u.enterpriseId, 'FINANCE_ENTRY', fd);
     const bill = await readBill(fd.get('bill'));
-    const entry = { enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id ?? null, txn_date: date, txn_kind: o.txn_kind, category_code: o.category_code, amount,
+    const attributes = await parseAttributes(u.enterpriseId, 'FINANCE_ENTRY', fd);
+    const entry = { attributes: attributes as any, enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id ?? null, txn_date: date, txn_kind: o.txn_kind, category_code: o.category_code, amount,
       payment_mode_code: o.payment_mode_code, description: o.description ?? null, reference: o.reference ?? null, created_by: u.username };
     if (o.txn_kind === 'EXPENSE') {
       // Approval Rules › Expense: bigger expenses wait for approval before they count
@@ -74,6 +78,8 @@ export async function savePurchase(fd: FormData) {
     const date = o.txn_date ?? todayISO();
     if (date > todayISO()) throw new Error('The purchase date cannot be in the future');
     if (!o.business_unit_id) throw new Error('Choose the business unit that receives the stock');
+    await enforceRequired(u.enterpriseId, 'PURCHASE', fd);
+    const attributes = await parseAttributes(u.enterpriseId, 'PURCHASE', fd);
     const credit = o.payment_status === 'CREDIT';
     if (!credit && !o.payment_mode_code) throw new Error('Choose how the purchase was paid');
     await assertFinanceOpen(u, date);
@@ -144,7 +150,7 @@ export async function savePurchase(fd: FormData) {
         ids.push({ id, l });
       }
       for (const l of services) desc.push(`${l.svcDesc}${l.qty > 1 ? ` × ${l.qty}` : ''}`);
-      const [f] = await tx`insert into finance_txn ${tx({ enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
+      const [f] = await tx`insert into finance_txn ${tx({ attributes: attributes as any, enterprise_id: u.enterpriseId, business_unit_id: o.business_unit_id, txn_date: date, txn_kind: 'EXPENSE', category_code: 'INVENTORY_PURCHASE',
         amount: total, payment_mode_code: credit ? null : o.payment_mode_code, payment_status: credit ? 'CREDIT' : 'PAID', due_date: due, bill_date: billDate,
         taxable_amount: taxable, gst_type: gstAmt > 0 ? (igst ? 'IGST' : 'CGST_SGST') : null, cgst_amount: cgst, sgst_amount: sgst, igst_amount: igst ? gstAmt : 0,
         description: `${desc.join(', ')}${o.description ? ` – ${o.description}` : ''}`, reference: o.reference ?? null, supplier_name: o.supplier_name ?? null, supplier_id: sup?.id ?? null, created_by: u.username })} returning id`;

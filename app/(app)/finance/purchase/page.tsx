@@ -10,6 +10,8 @@ import { PurchaseLines } from '@/components/PurchaseLines';
 import { PurchaseTerms } from '@/components/PurchaseTerms';
 import { termsLabel } from '@/lib/paymentTerms';
 import { savePurchase, saveOldStock } from '../actions';
+import { AdditionalFields } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 
 /** Inventory purchase: one expense in Finance, the items straight into stock at the business unit. */
 export default async function InventoryPurchase({ searchParams }: { searchParams: SP }) {
@@ -69,7 +71,9 @@ export default async function InventoryPurchase({ searchParams }: { searchParams
           <PurchaseTerms suppliers={suppliers} modes={modes} today={todayISO()} />
           <Field label="Notes"><input name="description" className="input" /></Field>
           <Field label="Bill (photo or PDF)"><input type="file" name="bill" accept="image/*,application/pdf" className="input" /></Field>
+          <AdditionalFields enterpriseId={u.enterpriseId} context="PURCHASE" dateField="txn_date" />
         </div>
+        <RequiredMarks enterpriseId={u.enterpriseId} page="PURCHASE" />
         <PurchaseLines items={items} categories={cats} />
         <button className="btn btn-primary">Record Purchase</button>
       </form>

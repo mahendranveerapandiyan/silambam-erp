@@ -1,3 +1,4 @@
+import { AdditionalValues } from '@/components/AdditionalFields';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser, can, canAny } from '@/lib/auth';
@@ -45,7 +46,7 @@ export default async function ItemRequestDetail({ params, searchParams }: { para
         actions={<><Link href={desk && !mine ? '/item-requests/desk' : '/item-requests'} className="btn">Back</Link>{r.approval_request_id && <Link href={`/approvals/requests/${r.approval_request_id}`} className="btn">Approval</Link>}</>} />
       <Flash sp={await searchParams} />
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
-        <div className="card"><div className="label">Reason</div><div className="text-sm">{r.reason}</div></div>
+        <div className="card"><div className="label">Reason</div><div className="text-sm">{r.reason}</div><AdditionalValues enterpriseId={u.enterpriseId} context="ITEM_REQUEST" attributes={r.attributes} className="mt-1 text-sm" /></div>
         <div className="card"><div className="label">{pass ? 'From – To' : 'Type'}</div><div className="text-sm font-medium">{pass ? <>{fmtDate(r.from_date)} → {fmtDate(r.to_date)}</> : 'Internal Purchase (items for sale)'}</div></div>
         <div className="card"><div className="label">Decision</div><div className="text-sm">{r.decided_by ? <>{r.decided_by} · {fmtDateTime(r.decided_at)}</> : '—'}</div></div>
         <div className="card"><div className="label">Handed over</div><div className="text-sm">{r.issued_by ? <>{r.issued_by} · {fmtDateTime(r.issued_at)}</> : '—'}</div>

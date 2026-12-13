@@ -9,6 +9,8 @@ import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s } from
 import { AutoSubmit, ConfirmButton } from '@/components/client';
 import { saveTxn, setFinanceLock } from './actions';
 import { financeLockedUntil } from '@/lib/financeLock';
+import { AdditionalFields, AdditionalValues } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 import { resolveRange, rangeLabel } from '@/lib/period';
 import { DateRangeFilter } from '@/components/DateRangeFilter';
 
@@ -71,6 +73,8 @@ export default async function Finance({ searchParams }: { searchParams: SP }) {
         <Field label="Mode"><Select name="payment_mode_code" options={modes} value="CASH" empty={false} /></Field>
         <Field label="Description"><input name="description" className="input" /></Field>
         <Field label="Bill (photo / PDF)" className="sm:col-span-2"><input type="file" name="bill" accept="image/*,application/pdf" className="input" /></Field>
+        <AdditionalFields enterpriseId={u.enterpriseId} context="FINANCE_ENTRY" dateField="txn_date" />
+        <RequiredMarks enterpriseId={u.enterpriseId} page="FINANCE_ENTRY" />
         <button className="btn btn-primary">Add</button>
         <p className="muted sm:col-span-4 lg:col-span-8">Expenses that match an Approval Rule (Configuration › Approval Rules › Expense – by default ₹5,000 or more) wait for approval before they count.</p>
       </form>
@@ -78,7 +82,7 @@ export default async function Finance({ searchParams }: { searchParams: SP }) {
         <table className="tbl"><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Business Unit</th><th>Description</th><th className="text-right">Amount</th><th>By</th><th></th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.id}><td>{fmtDate(r.txn_date)}</td><td><Badge color={r.txn_kind === 'INCOME' ? 'green' : 'red'}>{r.txn_kind === 'INCOME' ? 'Income' : 'Expense'}</Badge></td>
-              <td>{L(r.txn_kind === 'INCOME' ? 'INCOME_CATEGORY' : 'EXPENSE_CATEGORY', r.category_code)}</td><td>{r.bu_name ?? 'Head office'}</td><td>{r.description}{r.att && <> <a className="link text-xs" href={`/api/finance-attachment/${r.att}`} target="_blank">📎 bill</a></>}{r.payment_status === 'CREDIT' && <> <Badge color="amber">On credit · due {fmtDate(r.due_date)}</Badge></>}{r.supplier_name && <div className="text-xs text-slate-500">{r.supplier_name}{r.reference ? ` · ${r.reference}` : ''}</div>}</td>
+              <td>{L(r.txn_kind === 'INCOME' ? 'INCOME_CATEGORY' : 'EXPENSE_CATEGORY', r.category_code)}</td><td>{r.bu_name ?? 'Head office'}</td><td>{r.description}{r.att && <> <a className="link text-xs" href={`/api/finance-attachment/${r.att}`} target="_blank">📎 bill</a></>}{r.payment_status === 'CREDIT' && <> <Badge color="amber">On credit · due {fmtDate(r.due_date)}</Badge></>}<AdditionalValues enterpriseId={u.enterpriseId} context={r.category_code === 'INVENTORY_PURCHASE' ? 'PURCHASE' : 'FINANCE_ENTRY'} attributes={r.attributes} />{r.supplier_name && <div className="text-xs text-slate-500">{r.supplier_name}{r.reference ? ` · ${r.reference}` : ''}</div>}</td>
               <td className="text-right">{money(r.amount)}</td><td className="text-xs">{r.created_by}</td>
               <td><form action={saveTxn}><Back to={back} /><input type="hidden" name="_delete" value={r.id} /><ConfirmButton className="btn btn-sm" message={r.category_code === 'INVENTORY_PURCHASE' ? 'Delete this purchase? Its items are taken back out of stock.' : 'Delete this entry?'}>✕</ConfirmButton></form></td></tr>))}</tbody></table>
         {!rows.length && <Empty />}

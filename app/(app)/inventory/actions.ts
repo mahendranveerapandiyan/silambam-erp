@@ -1,4 +1,6 @@
 'use server';
+import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 import { sql } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, todayISO } from '@/lib/util';
@@ -14,6 +16,9 @@ export async function saveItem(id: string | null, fd: FormData) {
   await act(backOf(fd, '/inventory'), async () => {
     const o = formObj(fd);
     if (!o.name || !o.category_code) throw new Error('Name and category are required');
+    await enforceRequired(u.enterpriseId, 'ITEM', fd);
+    const [prev] = id ? await sql`select attributes from item where id = ${id} and enterprise_id = ${u.enterpriseId}` : [];
+    const attributes = await parseAttributes(u.enterpriseId, 'ITEM', fd, prev?.attributes ?? {});
     if (o.hsn_code && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(o.hsn_code)) throw new Error('HSN / SAC code is 4, 6 or 8 digits');
     const auto = !id && (await codeRule(u.enterpriseId, 'items'))?.method_code === 'AUTO';
     const openQty = id ? 0 : Number(o.opening_qty || 0);
@@ -22,7 +27,7 @@ export async function saveItem(id: string | null, fd: FormData) {
     if (openQty > 0) { const [b] = await sql`select 1 from business_unit where id = ${o.opening_bu} and enterprise_id = ${u.enterpriseId}`; if (!b) throw new Error('Business unit not found'); }
     if (!auto && !o.code) throw new Error('Code is required (Enterprise › Code Generation sets item codes to Manual)');
     const v = { code: (o.code ?? '').toUpperCase(), name: o.name, category_code: o.category_code, size_label: o.size_label, hsn_code: o.hsn_code ?? null, uom_code: o.uom_code ?? 'EA',
-      unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y' };
+      unit_price: Number(o.unit_price || 0), reorder_level: Number(o.reorder_level || 0), active_flag: o.active_flag === 'N' ? 'N' : 'Y', for_sale_flag: o.for_sale_flag === 'N' ? 'N' : 'Y', attributes: attributes as any };
     if (id) {
       // the code of an existing item stays as it is
       const { code: _keep, ...rest } = v;

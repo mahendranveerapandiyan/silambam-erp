@@ -1,3 +1,5 @@
+import { AdditionalFields } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { todayISO } from '@/lib/util';
@@ -27,7 +29,9 @@ export default async function NewItemRequest({ searchParams }: { searchParams: S
           <ItemLines items={opts} today={today} maxDays={ent?.item_max_pass_days ?? null} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Reason *" className="sm:col-span-3"><textarea name="reason" required rows={2} className="input" placeholder="e.g. District tournament practice for the Kids Batch" /></Field>
+            <AdditionalFields enterpriseId={u.enterpriseId} context="ITEM_REQUEST" dateField="from_date" />
           </div>
+          <RequiredMarks enterpriseId={u.enterpriseId} page="ITEM_REQUEST" />
           <button className="btn btn-primary">Submit Request</button>
         </form>
       )}

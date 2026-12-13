@@ -1,0 +1,39 @@
+'use client';
+import { useEffect, useRef } from 'react';
+
+/**
+ * Sets `required` on the named inputs of the surrounding form (or of `scope`, a CSS selector) and
+ * adds * to their labels. Re-applied when the form changes, so inputs that appear later
+ * (e.g. a section shown on demand) are covered too. `unless`: while that field has a value
+ * (e.g. an existing person number), the marks are taken off again.
+ */
+export function ApplyRequired({ names, scope, unless }: { names: string[]; scope?: string; unless?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const root: ParentNode = (scope ? document.querySelector(scope) : ref.current?.closest('form')) ?? document;
+    const apply = () => {
+      const off = !!(unless && root.querySelector<HTMLInputElement>(`[name="${unless}"]`)?.value.trim());
+      for (const n of names) {
+        root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[name="${n}"]`).forEach((el) => {
+          if (el.type === 'hidden') return;
+          const lab = el.closest('label')?.querySelector<HTMLElement>('.label');
+          if (off) {
+            if (el.dataset.ruleRequired === 'Y') { el.required = false; delete el.dataset.ruleRequired; if (lab?.textContent?.endsWith(' *')) lab.textContent = lab.textContent.slice(0, -2); }
+            return;
+          }
+          if (el.dataset.ruleRequired === 'Y' || el.required) return;
+          el.required = true;
+          el.dataset.ruleRequired = 'Y';
+          if (lab && !lab.textContent?.trim().endsWith('*')) lab.textContent = `${lab.textContent?.trim()} *`;
+          else if (!lab && 'placeholder' in el && el.placeholder && !el.placeholder.endsWith('*')) el.placeholder = `${el.placeholder} *`;
+        });
+      }
+    };
+    apply();
+    const obs = new MutationObserver(apply);
+    obs.observe(root as Node, { childList: true, subtree: true });
+    root.addEventListener('input', apply);
+    return () => { obs.disconnect(); root.removeEventListener('input', apply); };
+  }, [names, scope, unless]);
+  return <span ref={ref} hidden data-apply-required={names.join(',')} />;
+}

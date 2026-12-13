@@ -113,7 +113,7 @@ const nameOf = async (tx: Tx, personId: string) =>
   (await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${personId} order by effective_start_date desc limit 1`)[0]?.n ?? 'Staff';
 
 /** Employee: submit my resignation (approval per Approval Rules › Staff Resignation). */
-export async function submitResignation(u: SessionUser, o: Record<string, string | null>) {
+export async function submitResignation(u: SessionUser, o: Record<string, string | null>, attributes: Record<string, unknown> = {}) {
   if (!u.personId) throw new Error('Your login is not linked to a staff record');
   const personId = String(u.personId);
   const today = todayISO();
@@ -127,7 +127,7 @@ export async function submitResignation(u: SessionUser, o: Record<string, string
     if (!o.reason_code) throw new Error('Choose the reason');
     const [s] = await tx`insert into staff_separation ${tx({
       enterprise_id: u.enterpriseId, person_id: personId, assignment_id: a.id, separation_type: 'RESIGNATION', notification_date: d.notification,
-      notice_period: d.nv, notice_unit: d.nu, calculated_lwd: d.calc, last_working_date: d.lwd, reason_code: o.reason_code, comments: o.comments,
+      notice_period: d.nv, notice_unit: d.nu, calculated_lwd: d.calc, last_working_date: d.lwd, reason_code: o.reason_code, comments: o.comments, attributes: attributes as any,
       created_by: u.username, last_updated_by: u.username,
     })} returning *`;
     const [af] = await tx`select * from assignment_f where id = ${a.id} and ${today}::date between effective_start_date and effective_end_date`;
@@ -161,7 +161,7 @@ export async function closeSeparation(tx: Tx, separationId: string, status: 'REJ
 }
 
 /** Administrator: record a termination (or a resignation received on paper) – takes effect at once. */
-export async function recordSeparation(u: SessionUser, personId: string, o: Record<string, string | null>) {
+export async function recordSeparation(u: SessionUser, personId: string, o: Record<string, string | null>, attributes: Record<string, unknown> = {}) {
   return sql.begin(async (tx) => {
     const a = await staffAssignment(tx, personId);
     const [open] = await tx`select s.id from staff_separation s where s.person_id = ${personId} and ${live(tx)} for update of s`;
@@ -172,7 +172,7 @@ export async function recordSeparation(u: SessionUser, personId: string, o: Reco
     const [s] = await tx`insert into staff_separation ${tx({
       enterprise_id: u.enterpriseId, person_id: personId, assignment_id: a.id, separation_type: type, notification_date: d.notification,
       notice_period: d.nv, notice_unit: d.nu, calculated_lwd: d.calc, last_working_date: d.lwd, reason_code: o.reason_code ?? (type === 'RESIGNATION' ? 'RESIGNATION' : null),
-      rehire_eligible: o.rehire_eligible, comments: o.comments, created_by: u.username, last_updated_by: u.username,
+      rehire_eligible: o.rehire_eligible, comments: o.comments, attributes: attributes as any, created_by: u.username, last_updated_by: u.username,
     })} returning *`;
     await applySeparation(tx, s, u.username);
     const name = await nameOf(tx, personId);

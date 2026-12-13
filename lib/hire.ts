@@ -170,7 +170,7 @@ export async function createLogin(tx: Tx, u: SessionUser, username: string, pass
 
 
 /** Inputs that come from the form itself rather than its text fields. */
-export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[]; background?: Background; siblings?: Siblings };
+export type HireExtras = { photo: { mime: string; data: Buffer } | null; attributes: Record<string, unknown>; loginRoles: string[]; background?: Background; siblings?: Siblings; assignmentAttributes?: Record<string, unknown> };
 
 /**
  * The hire / admission, inside the caller's transaction. `u` is the person
@@ -232,7 +232,7 @@ export async function hireInTx(tx: Tx, u: SessionUser, kind: PersonKind, o: Reco
     }
     await tx`insert into assignment_f ${tx({
       id: a.id, effective_start_date: date, action_id: hire.id, action_reason_code: o.action_reason_code ?? (kind === 'STUDENT' ? 'NEW_ADMISSION' : 'HIRE'),
-      assignment_status_id: o.assignment_status_id ?? hire.assignment_status_id, ...av, created_by: u.username, last_updated_by: u.username,
+      assignment_status_id: o.assignment_status_id ?? hire.assignment_status_id, ...av, attributes: (x.assignmentAttributes ?? {}) as any, created_by: u.username, last_updated_by: u.username,
     })}`;
     // areas of responsibility entered on the form
     for (const r of aorRowsFromForm(o)) {

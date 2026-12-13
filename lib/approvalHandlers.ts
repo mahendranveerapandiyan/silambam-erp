@@ -18,7 +18,7 @@ export type Handler = {
 };
 
 /** Payload of a hire / admission request: the form, its extra inputs and the photo. */
-export type HirePayload = { o: Record<string, string | null>; attributes: Record<string, unknown>; loginRoles: string[]; photo?: { mime: string; b64: string } | null; background?: Background; siblings?: Siblings };
+export type HirePayload = { o: Record<string, string | null>; attributes: Record<string, unknown>; loginRoles: string[]; photo?: { mime: string; b64: string } | null; background?: Background; siblings?: Siblings; assignmentAttributes?: Record<string, unknown> };
 
 const hireHandler = (kind: 'STUDENT' | 'STAFF'): Handler => ({
   async onApprove(tx, req) {
@@ -28,7 +28,7 @@ const hireHandler = (kind: 'STUDENT' | 'STAFF'): Handler => ({
     const p = req.payload as HirePayload;
     const r = await hireInTx(tx, requester, kind, p.o, {
       attributes: p.attributes ?? {}, loginRoles: p.loginRoles ?? [],
-      photo: p.photo ? { mime: p.photo.mime, data: Buffer.from(p.photo.b64, 'base64') } : null, background: p.background, siblings: p.siblings,
+      photo: p.photo ? { mime: p.photo.mime, data: Buffer.from(p.photo.b64, 'base64') } : null, background: p.background, siblings: p.siblings, assignmentAttributes: p.assignmentAttributes,
     });
     return { resultRef: r.personId, message: r.msg.trim() };
   },

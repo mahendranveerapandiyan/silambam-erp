@@ -375,3 +375,21 @@ export async function saveGstLookup(fd: FormData) {
     return { msg: 'GST number lookup saved – typing a GSTIN on a customer now fills the registered name and address.' };
   });
 }
+
+// ---------------- Mandatory fields ----------------
+export async function saveFieldRules(page: string, fd: FormData) {
+  const u = await requirePriv('CD_FIELD_RULE_PRV', 'WRITE');
+  await act(backOf(fd, '/config/mandatory-fields'), async () => {
+    const { rulePage } = await import('@/lib/fieldRules');
+    const p = rulePage(page);
+    if (!p) throw new Error('Unknown page');
+    const on = new Set(fd.getAll('required').map(String));
+    await sql.begin(async (tx) => {
+      await tx`delete from field_rule where enterprise_id = ${u.enterpriseId} and page_code = ${page}`;
+      for (const x of p.fields.filter((x) => !x.locked && on.has(x.name)))
+        await tx`insert into field_rule (enterprise_id, page_code, field_name, required_flag, last_updated_by) values (${u.enterpriseId}, ${page}, ${x.name}, 'Y', ${u.username})`;
+    });
+    const n = p.fields.filter((x) => !x.locked && on.has(x.name)).length;
+    return { msg: `${p.label}: ${n ? `${n} field(s) now mandatory` : 'no extra mandatory fields'}.` };
+  });
+}

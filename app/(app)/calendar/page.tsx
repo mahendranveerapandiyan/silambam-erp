@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { eventsFor, viewerScope, targetLabels, canManage, isAllAccess } from '@/lib/calendar';
+import { AdditionalValues } from '@/components/AdditionalFields';
 import { todayISO, fmtDateTime } from '@/lib/util';
 import { CalendarMonth, Agenda, monthBounds, whenText, eventColor } from '@/components/CalendarView';
 import { PageHeader, Flash, Back, type SP, s } from '@/components/ui';
@@ -36,6 +37,7 @@ export default async function Calendar({ searchParams }: { searchParams: SP }) {
               <div className="text-sm text-slate-700">{whenText(sel)}{sel.location && ` · ${sel.location}`}</div>
               <div className="text-sm text-slate-700">For: <b>{await targetLabels(sel.id)}</b></div>
               {sel.type_tag === 'HOLIDAY' && sel.status_code === 'ACTIVE' && <div className="text-sm text-red-800">No classes – student attendance is not taken on these days.</div>}
+              <AdditionalValues enterpriseId={u.enterpriseId} context="CALENDAR_EVENT" attributes={sel.attributes} className="text-sm text-slate-700" />
               {sel.description && <p className="mt-2 whitespace-pre-line text-sm text-slate-800">{sel.description}</p>}
               {manage && <p className="mt-2 text-xs text-slate-500">Added by {sel.created_by} · {sel.notified_count} notification(s) sent{sel.last_notified_at ? `, last ${fmtDateTime(sel.last_notified_at)}` : ''}{sel.reminder_sent_on ? ' · reminder sent' : ''}</p>}
             </div>

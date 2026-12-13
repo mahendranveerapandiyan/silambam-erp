@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { eventsFor, targetLabels } from '@/lib/calendar';
+import { AdditionalValues } from '@/components/AdditionalFields';
 import { todayISO } from '@/lib/util';
 import { CalendarMonth, Agenda, monthBounds, whenText, eventColor } from '@/components/CalendarView';
 import { type SP, s } from '@/components/ui';
@@ -25,7 +26,8 @@ export default async function PortalCalendar({ searchParams }: { searchParams: S
           <div className="text-sm text-slate-700">{whenText(sel)}{sel.location && ` · ${sel.location}`}</div>
           <div className="text-sm text-slate-700">For: {await targetLabels(sel.id)}</div>
           {sel.type_tag === 'HOLIDAY' && sel.status_code === 'ACTIVE' && <div className="text-sm text-red-800">No classes on these days.</div>}
-          {sel.description && <p className="mt-2 whitespace-pre-line text-sm text-slate-800">{sel.description}</p>}
+          <AdditionalValues enterpriseId={u.enterpriseId} context="CALENDAR_EVENT" attributes={sel.attributes} className="text-sm text-slate-700" />
+              {sel.description && <p className="mt-2 whitespace-pre-line text-sm text-slate-800">{sel.description}</p>}
         </div>
       )}
       <CalendarMonth month={month} events={grid} base="/portal/calendar" today={today} />

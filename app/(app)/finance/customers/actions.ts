@@ -5,6 +5,8 @@ import { act, backOf, formObj } from '@/lib/util';
 import { codeRule, takeCode } from '@/lib/structureCodes';
 import { parseGstin, PAN_RE, PAN_TYPES, GST_STATES } from '@/lib/gst';
 import { readBill } from '@/lib/attachments';
+import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PHONE = /^[0-9+\-\s()]{7,18}$/;
@@ -22,6 +24,9 @@ export async function saveCustomer(id: string | null, fd: FormData) {
       await sql`delete from customer where id = ${id}`;
       return { to: '/finance/customers', msg: `${c.name} has been deleted.` };
     }
+    await enforceRequired(u.enterpriseId, 'CUSTOMER', fd);
+    const [prev] = id ? await sql`select attributes from customer where id = ${id} and enterprise_id = ${u.enterpriseId}` : [];
+    const attributes = await parseAttributes(u.enterpriseId, 'CUSTOMER', fd, prev?.attributes ?? {});
     // ---- basic details
     const type = o.customer_type === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'COMPANY';
     const isCust = o.is_customer === 'Y', isSup = o.is_supplier === 'Y';
@@ -75,6 +80,7 @@ export async function saveCustomer(id: string | null, fd: FormData) {
       if ((await supplierLedger(sql, id)).outstanding > 0) throw new Error('Money is still owed to this supplier – keep “a supplier” ticked until it is paid');
     }
     const v = {
+      attributes: attributes as any,
       customer_type: type, name, company_name: type === 'COMPANY' ? o.company_name ?? null : null, trade_name: null, currency_code: o.currency_code ?? 'INR', language_code: o.language_code ?? 'EN',
       email: o.email ?? null, phone: o.phone ?? null, gst_treatment: treat, gst_registered: treat === 'REGISTERED' ? 'Y' : 'N', gstin, pan, constitution, state_code: state,
       tax_preference: o.tax_preference, gst_tds_flag: o.gst_tds_flag === 'Y' ? 'Y' : 'N', payment_terms_code: terms, credit_days: days, payment_terms: null,

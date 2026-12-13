@@ -1,6 +1,7 @@
 import { activeMove } from '@/lib/studentToStaff';
 import { openSeparation, lastSeparation, separationsOf, periodLabel, leavingReasons } from '@/lib/separation';
 import { PeriodCalc } from './PeriodCalc';
+import { AdditionalValues } from '../AdditionalFields';
 import { saveTerms, editSeparation, rescindSeparation } from '@/app/(app)/staff/separationActions';
 import { addDays } from '@/lib/util';
 import { loadBackground, yearsBetween, yearsLabel } from '@/lib/background';
@@ -166,6 +167,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
                   <Info label="Recorded By">{s.created_by} · {fmtDateTime(s.creation_date)}</Info>
                   <Info label="Comments">{s.comments}</Info>
                 </div>
+                <AdditionalValues enterpriseId={u.enterpriseId} context="SEPARATION" attributes={s.attributes} className="mt-2 text-sm" />
                 {live && canAsg && (
                   <details className="mt-2"><summary className="cursor-pointer text-sm font-medium">Change / cancel</summary>
                     <form action={editSeparation.bind(null, String(s.id))} className="mt-2 grid items-end gap-3 sm:grid-cols-4">
@@ -285,6 +287,7 @@ export async function PersonView({ u, kind, personId, asOf, sp }: { u: SessionUs
               <Info label="Person Type">{a.person_type_name}</Info>
             </div>
           )}
+          {a && <AdditionalValues enterpriseId={u.enterpriseId} context={`${kind}_ASSIGNMENT`} attributes={a.attributes} className="mt-3 text-sm" />}
         </div>
         <div className="space-y-4">
           {feeBox}

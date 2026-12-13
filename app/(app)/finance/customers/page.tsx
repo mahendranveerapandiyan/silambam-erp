@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { AdditionalFields } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDate, money } from '@/lib/util';
@@ -88,6 +90,8 @@ export default async function Customers({ searchParams }: { searchParams: SP }) 
           <Back to={back} />
           <h2 className="h2">{e ? `Edit ${e.name}` : f === 'SUPPLIER' ? 'New Supplier' : 'New Customer / Supplier'}</h2>
           <CustomerForm c={e ? { ...e } : null} nextCode={next} asSupplier={f === 'SUPPLIER'} currencies={currencies} languages={languages} titles={titles} countries={countries} contacts={contacts} documents={documents} />
+          <div className="grid gap-3 sm:grid-cols-3" data-customer-extra><AdditionalFields enterpriseId={u.enterpriseId} context="CUSTOMER" attributes={e?.attributes} dateField="_none" /></div>
+          <RequiredMarks enterpriseId={u.enterpriseId} page="CUSTOMER" />
           <div className="flex gap-2">
             <button className="btn btn-primary">{e ? 'Save' : 'Create'}</button>{e && <Link className="btn" href={back}>Cancel</Link>}
             {e && <ConfirmButton className="btn btn-danger ml-auto" name="_del" value="1" message={`Delete ${e.name}? Parties with sales or purchases cannot be deleted – set Active to No instead.`}>Delete</ConfirmButton>}

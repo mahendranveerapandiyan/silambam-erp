@@ -10,6 +10,8 @@ import { PeriodCalc } from '@/components/people/PeriodCalc';
 import { PageHeader, Flash, Back, Select, Badge, Empty, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { resign, withdrawResignation } from '../../staff/separationActions';
+import { AdditionalFields } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 
 const STATUS: Record<string, [string, string]> = {
   PENDING: ['Waiting for approval', 'amber'], APPROVED: ['Accepted', 'green'], REJECTED: ['Rejected', 'red'], WITHDRAWN: ['Withdrawn', 'gray'], CANCELLED: ['Cancelled', 'gray'],
@@ -60,6 +62,8 @@ export default async function Resignation({ searchParams }: { searchParams: SP }
           <p className="muted -mt-2">{ab.notice_period ? `Your notice period is ${periodLabel(ab.notice_period, ab.notice_unit)}. ` : 'No notice period is set on your record. '}The last working date is worked out from it; change it if you are asking for an earlier or later date.</p>
           <label className="block max-w-sm"><span className="label">Reason *</span><Select name="reason_code" options={reasons} value="PERSONAL" required empty="Choose…" /></label>
           <label className="block"><span className="label">Comments</span><textarea name="comments" rows={3} className="input" placeholder="Anything you want the office to know" /></label>
+          <div className="grid gap-3 sm:grid-cols-3"><AdditionalFields enterpriseId={u.enterpriseId} context="SEPARATION" dateField="notification_date" /></div>
+          <RequiredMarks enterpriseId={u.enterpriseId} page="RESIGNATION" />
           <ConfirmButton className="btn btn-primary" message="Submit your resignation?">Submit Resignation</ConfirmButton>
         </form>
       )}

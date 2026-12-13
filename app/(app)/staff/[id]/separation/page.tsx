@@ -10,6 +10,8 @@ import { AccessGuard } from '@/components/people/AccessGuard';
 import { PeriodCalc } from '@/components/people/PeriodCalc';
 import { PageHeader, Flash, Back, Select, Empty, type SP } from '@/components/ui';
 import { terminateStaff } from '../../separationActions';
+import { AdditionalFields } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 
 /** Staff profile › Terminate: notification date, last working date (from the notice period, editable), rehire recommendation, comments. */
 export default async function Separation({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -56,6 +58,8 @@ export default async function Separation({ params, searchParams }: { params: Pro
                 </fieldset>
               </div>
               <label className="block"><span className="label">Comments</span><textarea name="comments" rows={3} className="input" /></label>
+              <div className="grid gap-3 sm:grid-cols-3"><AdditionalFields enterpriseId={u.enterpriseId} context="SEPARATION" dateField="notification_date" /></div>
+              <RequiredMarks enterpriseId={u.enterpriseId} page="SEPARATION" />
               <button className="btn btn-primary">Record Termination</button>
             </form>
           )}

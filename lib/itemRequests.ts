@@ -65,7 +65,7 @@ const lineText = async (db: Tx | typeof sql, requestId: string | number) =>
  * Submit a request. Lines are split by item kind: items for sale make an Internal Purchase Request,
  * items not for sale an Item Pass (from / to dates required). Returns the created requests.
  */
-export async function submitItemRequests(u: SessionUser, p: { lines: { itemId: string; qty: number }[]; reason: string; from?: string | null; to?: string | null }) {
+export async function submitItemRequests(u: SessionUser, p: { lines: { itemId: string; qty: number }[]; reason: string; from?: string | null; to?: string | null; attributes?: Record<string, unknown> }) {
   if (!u.personId) throw new Error('Your login is not linked to a staff record, so you cannot request items.');
   const place = await staffPlacement(u.personId);
   if (!place) throw new Error('You have no active staff assignment today.');
@@ -96,7 +96,7 @@ export async function submitItemRequests(u: SessionUser, p: { lines: { itemId: s
       const [r] = await tx`insert into item_request ${tx({
         enterprise_id: u.enterpriseId, request_number: number, request_type: type, person_id: u.personId, requested_by_user_id: u.id,
         business_unit_id: place.business_unit_id, reason: p.reason.trim(), from_date: type === 'PASS' ? p.from : null, to_date: type === 'PASS' ? p.to : null,
-        created_by: u.username, last_updated_by: u.username,
+        attributes: (p.attributes ?? {}) as any, created_by: u.username, last_updated_by: u.username,
       })} returning id`;
       for (const l of ls) await tx`insert into item_request_line (request_id, item_id, quantity, unit_price) values (${r.id}, ${l.itemId}, ${l.qty}, ${byId.get(l.itemId)!.unit_price})`;
       // the stock is held for this request straight away (released if it is rejected or cancelled)

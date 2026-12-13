@@ -6,6 +6,8 @@ import { lk, lookupOptions } from '@/lib/lookups';
 import { money } from '@/lib/util';
 import { PageHeader, Flash, Field, Select, Back, Badge, Empty, type SP, s } from '@/components/ui';
 import { saveItem, saveOrDelete } from './actions';
+import { AdditionalFields, AdditionalValues } from '@/components/AdditionalFields';
+import { RequiredMarks } from '@/components/RequiredMarks';
 import { ConfirmButton } from '@/components/client';
 import { previewCode } from '@/lib/structureCodes';
 
@@ -34,7 +36,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             const total = Object.values(i.stock as Record<string, number>).reduce((a, b) => a + Number(b), 0);
             return (
               <tr key={i.id} className={i.active_flag === 'N' ? 'opacity-50' : ''}>
-                <td className="font-mono text-xs">{i.code}</td><td>{i.name}</td><td>{L('ITEM_CATEGORY', i.category_code)}</td><td>{i.size_label}{i.hsn_code && <div className="font-mono text-[11px] text-slate-500">HSN {i.hsn_code}</div>}</td><td>{i.for_sale_flag === 'Y' ? <Badge color="blue">For sale</Badge> : <Badge color="purple">Not for sale · Item Pass</Badge>}</td><td className="text-right">{money(i.unit_price)}</td>
+                <td className="font-mono text-xs">{i.code}</td><td>{i.name}<AdditionalValues enterpriseId={u.enterpriseId} context="ITEM" attributes={i.attributes} /></td><td>{L('ITEM_CATEGORY', i.category_code)}</td><td>{i.size_label}{i.hsn_code && <div className="font-mono text-[11px] text-slate-500">HSN {i.hsn_code}</div>}</td><td>{i.for_sale_flag === 'Y' ? <Badge color="blue">For sale</Badge> : <Badge color="purple">Not for sale · Item Pass</Badge>}</td><td className="text-right">{money(i.unit_price)}</td>
                 {bus.map((b) => { const q = Number(i.stock[b.value] ?? 0); return <td key={b.value} className={`text-right ${q <= Number(i.reorder_level) ? 'font-bold text-red-700' : ''}`}>{q}</td>; })}
                 <td className="text-right font-semibold">{total}</td>
                 <td>{canEdit && <a href={`?edit=${i.id}#item`} className="btn btn-sm">Edit</a>}</td>
@@ -60,6 +62,8 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             <Field label="Reorder Level"><input name="reorder_level" type="number" defaultValue={editing?.reorder_level ?? 5} className="input" /></Field>
             <Field label="For Sale *" help="No = lent to staff on an Item Pass"><select name="for_sale_flag" defaultValue={editing?.for_sale_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
             <Field label="Active"><select name="active_flag" defaultValue={editing?.active_flag ?? 'Y'} className="input"><option value="Y">Yes</option><option value="N">No</option></select></Field>
+            <AdditionalFields enterpriseId={u.enterpriseId} context="ITEM" attributes={editing?.attributes} dateField="_none" />
+            <RequiredMarks enterpriseId={u.enterpriseId} page="ITEM" />
           </div>
           <div className="mt-3 flex gap-2"><button className="btn btn-primary">{editing ? 'Save' : 'Create'}</button>{editing && <a className="btn" href="/inventory">Cancel</a>}
             {editing && <ConfirmButton className="btn btn-danger ml-auto" name="_del" value="1" message={`Delete ${editing.name} (${editing.code})?${stockOf(editing) ? ` Its ${stockOf(editing)} in stock are removed with it.` : ''} Items with sales, hand-overs, requests or purchases cannot be deleted – set Active to No instead.`}>Delete Item</ConfirmButton>}</div>

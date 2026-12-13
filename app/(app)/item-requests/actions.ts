@@ -1,4 +1,6 @@
 'use server';
+import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 import { sql } from '@/lib/db';
 import { requirePriv, can } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
@@ -12,7 +14,8 @@ export async function createItemRequest(fd: FormData) {
     const o = formObj(fd);
     const items = fd.getAll('line_item').map(String), qtys = fd.getAll('line_qty').map(String);
     const lines = items.map((itemId, i) => ({ itemId, qty: Number(qtys[i] || 0) })).filter((l) => l.itemId);
-    const made = await submitItemRequests(u, { lines, reason: o.reason ?? '', from: o.from_date, to: o.to_date });
+    await enforceRequired(u.enterpriseId, 'ITEM_REQUEST', fd);
+    const made = await submitItemRequests(u, { lines, reason: o.reason ?? '', from: o.from_date, to: o.to_date, attributes: await parseAttributes(u.enterpriseId, 'ITEM_REQUEST', fd) });
     const txt = made.map((m) => `${TYPE_LABEL[m.type]} ${m.number}${m.status === 'APPROVED' ? ' (approved – collect from the item incharge)' : ' (sent for approval)'}`).join(' and ');
     return { to: made.length === 1 ? `/item-requests/${made[0].id}` : '/item-requests', msg: `Created ${txt}.${made.length > 1 ? ' Items for sale and items on pass are kept as separate requests.' : ''}` };
   });

@@ -7,6 +7,7 @@ import { dtChange, dtCorrectVersion, dtDeleteLatest, dtEndDate, dtSpan } from '@
 import { assertDependentsWithin, assertRefsEffective, usages } from '@/lib/integrity';
 import { act, backOf, formObj } from '@/lib/util';
 import { parseAttributes } from '@/lib/fields';
+import { fieldRules } from '@/lib/fieldRules';
 import { validateEntity } from '@/lib/entityRules';
 import type { Tx } from '@/lib/db';
 
@@ -32,8 +33,11 @@ async function keepLocked(tx: Tx, e: Entity, id: string, vals: Record<string, an
 }
 
 /** Field values from the form (multi-select lookups come as several values). */
-async function parse(e: Entity, fd: FormData, enterpriseId: string) {
+async function parse(e0: Entity, fd: FormData, enterpriseId: string) {
   const o = formObj(fd);
+  // Configuration › Mandatory Fields can make more fields mandatory
+  const rules = await fieldRules(enterpriseId, `setup:${e0.key}`);
+  const e: Entity = { ...e0, fields: e0.fields.map((f) => ({ ...f, required: f.required || rules[f.name] === 'Y' })) };
   const v: Record<string, any> = {};
   if (!o.name) throw new Error('Name is required');
   v.name = o.name;

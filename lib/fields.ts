@@ -8,7 +8,16 @@ export type AdditionalField = { field_code: string; label: string; data_type: st
 export function fieldContexts() {
   return [
     { value: 'STUDENT', label: 'Students – personal details' },
+    { value: 'STUDENT_ASSIGNMENT', label: 'Students – admission / assignment' },
     { value: 'STAFF', label: 'Staff – personal details' },
+    { value: 'STAFF_ASSIGNMENT', label: 'Staff – hire / assignment' },
+    { value: 'SEPARATION', label: 'Staff – resignation / termination' },
+    { value: 'CUSTOMER', label: 'Finance – customers & suppliers' },
+    { value: 'FINANCE_ENTRY', label: 'Finance – income & expense entry' },
+    { value: 'PURCHASE', label: 'Finance – inventory purchase' },
+    { value: 'ITEM', label: 'Inventory – items' },
+    { value: 'ITEM_REQUEST', label: 'Item Requests – new request' },
+    { value: 'CALENDAR_EVENT', label: 'Calendar – holidays & events' },
     ...Object.values(ENTITIES).map((e) => ({ value: `setup:${e.key}`, label: `${e.group} › ${e.plural}` })),
   ];
 }

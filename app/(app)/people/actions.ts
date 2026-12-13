@@ -27,6 +27,7 @@ import { actionByType, actionInfo, academicYearOn, branchBusinessUnit, buLegalEm
 import { generateStudentFees } from '@/lib/fees';
 import { assertEffective } from '@/lib/integrity';
 import { parseAttributes } from '@/lib/fields';
+import { enforceRequired } from '@/lib/fieldRules';
 import { readIdForm, validateIdentifier, assertIdUnique, insertIdentifier, normId, employerCountry, personEmployerCountry } from '@/lib/identifiers';
 
 /** FYI for student changes (Approval Rules › Student Details Changed). */
@@ -67,7 +68,7 @@ async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, st
     ? (await sql`select (select name from class_f where id = ${o.class_id} order by effective_start_date desc limit 1) c,
         (select name from section_f where id = ${o.section_id} order by effective_start_date desc limit 1) s`)[0]
     : null;
-  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background, siblings: x.siblings };
+  const payload: HirePayload = { o: form, attributes: x.attributes, loginRoles: x.loginRoles, photo: x.photo ? { mime: x.photo.mime, b64: x.photo.data.toString('base64') } : null, background: x.background, siblings: x.siblings, assignmentAttributes: x.assignmentAttributes };
   const facts = await hireFacts(o);
   const r = await sql.begin((tx) => submitRequest(tx, u, {
     process, payload, facts,
@@ -87,7 +88,12 @@ async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, st
 
 /** Photo, additional fields and login roles of a hire / admission form. */
 async function hireExtras(u: SessionUser, kind: PersonKind, o: Record<string, string | null>, fd: FormData): Promise<HireExtras> {
+  // Configuration › Mandatory Fields
+  if (!o.existing_person_number && !o.from_student) await enforceRequired(u.enterpriseId, kind, fd);
+  await enforceRequired(u.enterpriseId, `${kind}_ASSIGNMENT`, fd);
+  if (kind === 'STUDENT') await enforceRequired(u.enterpriseId, 'STUDENT_PARENTS', fd);
   return {
+    assignmentAttributes: await parseAttributes(u.enterpriseId, `${kind}_ASSIGNMENT`, fd),
     photo: await photoToJpeg(fd.get('photo')),
     attributes: o.existing_person_number ? {} : await parseAttributes(u.enterpriseId, kind, fd),
     loginRoles: fd.getAll('login_roles').map(String),
@@ -105,6 +111,7 @@ export async function updatePerson(kind: PersonKind, personId: string, fd: FormD
     await guard(u, kind, personId, await getAsOf());
     await assertStudentEdit(u, kind, 'PERSONAL');
     const [cur] = await sql`select attributes from person_f where id = ${personId} and ${o.effective_date}::date between effective_start_date and effective_end_date`;
+    await enforceRequired(u.enterpriseId, kind, fd, { skip: ['photo'] });
     const vals: Record<string, any> = personVals(o);
     vals.attributes = await parseAttributes(u.enterpriseId, kind, fd, cur?.attributes ?? {});
     await sql.begin(async (tx) => {
@@ -193,7 +200,9 @@ export async function assignmentAction(kind: PersonKind, personId: string, fd: F
       const out = await itemsWithStaff(personId);
       if (out.length) throw new Error(`Items are still with this staff member: ${out.map((r) => `${r.request_number} (${r.items})`).join('; ')}. Record their surrender on the Item Desk first.`);
     }
-    const vals = terminating ? {} : await assignmentVals(u, kind, o, date, personId);
+    if (!terminating) await enforceRequired(u.enterpriseId, `${kind}_ASSIGNMENT`, fd, { skip: ['pb_value', 'nt_value', 'fee_amount'] });
+    const vals: Record<string, any> = terminating ? {} : await assignmentVals(u, kind, o, date, personId);
+    if (!terminating) vals.attributes = await parseAttributes(u.enterpriseId, `${kind}_ASSIGNMENT`, fd, cur.attributes ?? {});
     await sql.begin((tx) =>
       dtChange(tx, 'assignment', a.id, date, o.mode === 'CORRECT' ? 'CORRECT' : 'UPDATE', {
         ...vals,
