@@ -10,9 +10,9 @@ See **[DEPLOY.md](DEPLOY.md)** – one small server (≈ ₹0–900/month) with 
 
 ## Open in GitHub Codespaces (no install)
 
-Click **Code › Codespaces › Create codespace on main**. The first start takes a few minutes: it installs packages, starts PostgreSQL, creates the schema, loads demo data and builds the app. Then run `npm run up` in the terminal (checks the database, applies updates, builds if needed and starts on port 3001) and open port 3001 from the **Ports** tab (globe icon). Log in with `admin / admin123`.
+Click **Code › Codespaces › Create codespace on main**. The first start takes a few minutes: it installs packages, starts PostgreSQL, creates the schema and the base configuration (no sample data) and builds the app. Then run `npm run up` in the terminal (checks the database, applies updates, builds if needed and starts on port 3001) and open port 3001 from the **Ports** tab (globe icon). Log in with `admin / admin123`.
 
-Next time you open the same codespace the data is still there; just run `npm run up` again – also after `git pull`. To start over with fresh demo data run `npm run db:reset` in the terminal.
+Next time you open the same codespace the data is still there; just run `npm run up` again – also after `git pull`. To remove everything and start empty run `npm run db:clean` (asks you to type DELETE). To load sample data for trying things out run `npm run db:reset`.
 
 ## Quick start (development)
 
@@ -25,7 +25,7 @@ npm run dev                       # http://localhost:3000
 
 Demo logins: `admin / admin123` · `incharge1 … incharge10 / pass123` · `parent1 / pass123`.
 
-To remove all demo data and start empty run `npm run db:clean` (wipes everything; keeps only base configuration). For a real installation run `npm run db:migrate` then `node scripts/seed.mjs` (base configuration only, no demo data) and log in as `admin / admin123` – you are asked to change the password.
+To remove all sample data and start empty run `npm run db:clean` (asks you to type DELETE; wipes everything and keeps only the base configuration). For a real installation run `npm run db:migrate` then `node scripts/seed.mjs` (base configuration only, no demo data) and log in as `admin / admin123` – you are asked to change the password.
 
 ## Design principles
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs once when the codespace is created: installs packages, writes
-# .env.local, creates the schema and loads demo data (first time only).
+# .env.local, creates the schema and the base configuration (first time only).
 set -euo pipefail
 
 npm ci
@@ -21,10 +21,10 @@ for i in $(seq 1 60); do
 done
 
 npm run db:migrate
-# Loads demo branches/students only into an empty database.
-node scripts/seed.mjs --demo || echo "Database already has data - skipping demo seed."
+# Base configuration only (no sample data) into an empty database. For sample data: npm run db:reset
+node scripts/seed.mjs || echo "Database already has data - skipping seed."
 
 echo
 npm run build
 echo "Ready. Start the app with:  npm start   (then open port 3000 in the PORTS tab)"
-echo "Logins: admin/admin123 · incharge1/pass123 · parent1/pass123"
+echo "Login: admin / admin123 (you are asked to change the password)"

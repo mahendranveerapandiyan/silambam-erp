@@ -9,7 +9,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node scripts/seed.mjs",
     "db:reset": "node scripts/migrate.mjs --reset && node scripts/seed.mjs --demo",
-    "db:clean": "node scripts/migrate.mjs --reset && node scripts/seed.mjs",
+    "db:clean": "node scripts/clean.mjs",
     "up": "node scripts/up.mjs"
   },
   "dependencies": {
