@@ -135,6 +135,7 @@ export const MENU: MenuGroup[] = [
       { label: 'Lookups', href: '/config/lookups', priv: 'CD_LOOKUP_PRV' },
       { label: 'Additional Fields', href: '/config/fields', priv: 'CD_ADDITIONAL_FIELD_PRV' },
       { label: 'Field Settings', href: '/config/mandatory-fields', priv: 'CD_FIELD_RULE_PRV' },
+      { label: 'Excel Upload (setup)', href: '/config/excel', priv: 'CD_BUSINESS_UNIT_PRV|CD_BRANCH_PRV|CD_CLASS_PRV|CD_SECTION_PRV|CD_JOB_PRV|CD_DEPARTMENT_PRV|CD_POSITION_PRV|CD_STAFF_GRADE_PRV|CD_STUDENT_GRADE_PRV|CD_LOCATION_PRV' },
       { label: 'Number Generation', href: '/config/numbering', priv: 'CD_NUMBERING_PRV' },
       { label: 'UI Theme', href: '/config/theme', priv: 'CD_THEME_PRV' },
       { label: 'User Name Rules', href: '/config/user-names', priv: 'CD_USER_NAME_RULE_PRV' },

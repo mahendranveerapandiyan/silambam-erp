@@ -10,57 +10,7 @@ import { parseAttributes } from '@/lib/fields';
 import { fieldRules } from '@/lib/fieldRules';
 import { validateEntity } from '@/lib/entityRules';
 import type { Tx } from '@/lib/db';
-
-/** "CEO position", "Madurai East branch" – the record's name and type, for messages. */
-function title(e: Entity, name: string | null | undefined) {
-  const type = e.label.toLowerCase();
-  const n = (name ?? '').trim();
-  if (!n) return `The ${type}`;
-  return n.toLowerCase().endsWith(type) ? n : `${n} ${type}`;
-}
-async function nameOf(e: Entity, id: string) {
-  const [r] = await sql`select name from ${sql(e.table + '_f')} where id = ${id} order by effective_start_date desc limit 1`;
-  return r?.name as string | undefined;
-}
-const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-
-/** Fields marked lockOnUpdate keep the value they were created with. */
-async function keepLocked(tx: Tx, e: Entity, id: string, vals: Record<string, any>) {
-  const locked = e.fields.filter((f) => f.lockOnUpdate);
-  if (!locked.length) return;
-  const [first] = await tx`select * from ${tx(e.table + '_f')} where id = ${id} order by effective_start_date limit 1`;
-  for (const f of locked) vals[f.name] = first?.[f.name] ?? vals[f.name];
-}
-
-/** Field values from the form (multi-select lookups come as several values). */
-async function parse(e0: Entity, fd: FormData, enterpriseId: string) {
-  const o = formObj(fd);
-  // Configuration › Field Settings can make more fields mandatory
-  const rules = await fieldRules(enterpriseId, `setup:${e0.key}`);
-  const e: Entity = { ...e0, fields: e0.fields.map((f) => ({ ...f, required: f.required || rules[f.name] === 'Y' })) };
-  const v: Record<string, any> = {};
-  if (!o.name) throw new Error('Name is required');
-  v.name = o.name;
-  v.description = o.description ?? null;
-  for (const f of e.fields) {
-    if (f.showWhen && !f.showWhen.values.includes(o[f.showWhen.field] ?? '')) {
-      v[f.name] = null; // not applicable for the chosen option
-      continue;
-    }
-    if (f.type === 'multilookup') {
-      const codes = fd.getAll(f.name).map(String).filter(Boolean);
-      if (f.required && !codes.length) throw new Error(`${f.label} is required`);
-      v[f.name] = codes.length ? codes.join(',') : null;
-      continue;
-    }
-    const raw = o[f.name] ?? null;
-    if (f.required && !raw) throw new Error(`${f.label} is required`);
-    v[f.name] = f.type === 'number' ? (raw === null ? null : Number(raw)) : f.type === 'yesno' ? (raw === 'N' ? 'N' : 'Y') : raw;
-    if (f.type === 'number' && raw !== null && Number.isNaN(v[f.name])) throw new Error(`${f.label} must be a number`);
-  }
-  v.attributes = await parseAttributes(enterpriseId, `setup:${e.key}`, fd);
-  return { ...v, ...(e.fixed ?? {}) };
-}
+import { title, nameOf, keepLocked, parse, fmt, createRecord, updateRecord, deleteRecord } from '@/lib/setupRecords';
 
 export async function createEntity(key: string, fd: FormData) {
   const u = await requirePriv(getEntity(key)!.priv, 'WRITE');
@@ -68,24 +18,9 @@ export async function createEntity(key: string, fd: FormData) {
   await act(backOf(fd), async () => {
     const o = formObj(fd);
     const auto = (await codeRule(u.enterpriseId, key))?.method_code === 'AUTO';
-    if (!auto && !o.code) throw new Error('Code is required');
-    const start = o.effective_start_date;
-    if (!start) throw new Error('Effective start date is required');
-    const vals = await parse(e, fd, u.enterpriseId);
-    let id = '';
-    await sql.begin(async (tx) => {
-      await assertRefsEffective(tx, key, vals, start);
-      await validateEntity(tx, key, vals, { id: null, date: start });
-      // automatic codes (Enterprise › Code Generation) are taken here, inside the transaction
-      const code = auto ? await takeCode(tx as unknown as Tx, u.enterpriseId, key) : o.code!.toUpperCase();
-      const [dup] = await tx`select 1 from ${tx(e.table)} where enterprise_id = ${u.enterpriseId} and upper(code) = upper(${code})`;
-      if (dup) throw new Error(`The code ${code} is already used by another ${e.label.toLowerCase()}`);
-      const [b] = await tx`insert into ${tx(e.table)} (enterprise_id, code, created_by) values (${u.enterpriseId}, ${code}, ${u.username}) returning id`;
-      id = b.id;
-      await tx`insert into ${tx(e.table + '_f')} ${tx({ id, effective_start_date: start, ...vals, created_by: u.username, last_updated_by: u.username })}`;
-    });
-    const [made] = await sql`select code from ${sql(e.table)} where id = ${id}`;
-    return { to: `/setup/${key}/${id}`, msg: `${title(e, vals.name)} has been created${auto ? ` with code ${made?.code}` : ''}.` };
+    let r = { id: '', code: '', vals: {} as Record<string, any> };
+    await sql.begin(async (tx) => { r = await createRecord(tx as unknown as Tx, u, e, fd, o.effective_start_date ?? ''); });
+    return { to: `/setup/${key}/${r.id}`, msg: `${title(e, r.vals.name)} has been created${auto ? ` with code ${r.code}` : ''}.` };
   });
 }
 
@@ -95,22 +30,10 @@ export async function updateEntity(key: string, id: string, fd: FormData) {
   const e = getEntity(key)!;
   await act(backOf(fd), async () => {
     const o = formObj(fd);
-    const date = o.effective_date;
-    if (!date) throw new Error('Effective date is required');
     const mode = o.mode === 'CORRECT' ? 'CORRECT' : 'UPDATE';
-    const vals = await parse(e, fd, u.enterpriseId);
-    await sql.begin(async (tx) => {
-      let checkDate = date;
-      if (mode === 'CORRECT') {
-        const [cur] = await tx`select effective_start_date from ${tx(e.table + '_f')} where id = ${id} and ${date}::date between effective_start_date and effective_end_date`;
-        if (cur) checkDate = cur.effective_start_date;
-      }
-      await keepLocked(tx, e, id, vals);
-      await assertRefsEffective(tx, key, vals, checkDate);
-      await validateEntity(tx, key, vals, { id, date: checkDate });
-      await dtChange(tx, e.table, id, date, mode, vals, u.username);
-    });
-    return { msg: mode === 'CORRECT' ? `${title(e, vals.name)} has been corrected.` : `${title(e, vals.name)} has been updated from ${fmt(date)}.` };
+    let vals: Record<string, any> = {};
+    await sql.begin(async (tx) => { vals = (await updateRecord(tx as unknown as Tx, u, e, id, fd, o.effective_date ?? '', mode)).vals; });
+    return { msg: mode === 'CORRECT' ? `${title(e, vals.name)} has been corrected.` : `${title(e, vals.name)} has been updated from ${fmt(o.effective_date!)}.` };
   });
 }
 
@@ -168,11 +91,7 @@ export async function deleteEntity(key: string, id: string, fd: FormData) {
   const e = getEntity(key)!;
   await act(backOf(fd), async () => {
     const name = await nameOf(e, id);
-    await sql.begin(async (tx) => {
-      const used = await usages(tx, e.table, id);
-      if (used.length) throw new Error(`Cannot delete: used by ${used.map((x) => `${x.label} (${x.count})`).join(', ')}. End-date it instead.`);
-      await tx`delete from ${tx(e.table)} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
-    });
+    await sql.begin((tx) => deleteRecord(tx as unknown as Tx, u, e, id));
     return { to: `/setup/${key}`, msg: `${title(e, name)} has been deleted.` };
   });
 }
