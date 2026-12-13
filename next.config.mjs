@@ -5,6 +5,11 @@ export default {
   // self-contained server bundle: small Docker image, low memory use
   output: 'standalone',
   serverExternalPackages: ['postgres', 'sharp'],
+  // exceljs → unzipper can read zips from Amazon S3; the app never does, so that optional library is left out
+  webpack: (config) => {
+    config.resolve.alias = { ...(config.resolve.alias || {}), '@aws-sdk/client-s3': false };
+    return config;
+  },
   // GitHub Codespaces / Gitpod serve the app from a forwarded domain;
   // allow it for dev assets and for form submissions (server actions).
   allowedDevOrigins: ['*.app.github.dev', '*.githubpreview.dev', '*.gitpod.io'],
