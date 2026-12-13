@@ -4,13 +4,15 @@ import { sql } from './db';
 import { ENTITIES } from './entities';
 
 /*
- * Configuration › Mandatory Fields: per page, any optional field can be made mandatory (and back).
- * Fields the system always needs are listed as "always mandatory". The page marks the inputs as
+ * Configuration › Field Settings: per page, any optional field can be hidden or made mandatory (and back).
+ * Fields the system always needs are listed as "always" (shown and mandatory). A hidden field keeps
+ * its saved value. The page marks the inputs as
  * required (with *) and the save checks them, so a missing value is refused with a message.
  * Additional fields keep their own Mandatory setting (Configuration › Additional Fields).
  */
 
-export type RuleField = { name: string; label: string; locked?: boolean };
+/** `also`: more inputs that belong to the field (hidden with it, e.g. a unit or a worked-out date). */
+export type RuleField = { name: string; label: string; locked?: boolean; also?: string[] };
 export type RulePage = { code: string; label: string; group: string; fields: RuleField[]; note?: string };
 
 const f = (name: string, label: string, locked = false): RuleField => ({ name, label, locked });
@@ -35,7 +37,7 @@ export const RULE_PAGES: RulePage[] = [
   { code: 'STAFF_ASSIGNMENT', label: 'Staff – hire / assignment', group: 'Staff', note: 'Hire Staff and staff actions (promotion, transfer …).',
     fields: [f('business_unit_id', 'Business Unit', true), f('legal_employer_id', 'Legal Employer'), f('branch_id', 'Branch'), f('location_id', 'Location'), f('department_id', 'Department'), f('job_id', 'Job'),
       f('position_id', 'Position'), f('manager_person_id', 'Manager'), f('staff_grade_id', 'Grade'), f('employment_type_code', 'Employment Type'), f('employment_category_code', 'Employment Category'),
-      f('payroll_status_code', 'Payroll Status'), f('person_type_id', 'Person Type'), f('action_reason_code', 'Action Reason'), f('pb_value', 'Probation Period (on hire)'), f('nt_value', 'Notice Period (on hire)')] },
+      f('payroll_status_code', 'Payroll Status'), f('person_type_id', 'Person Type'), f('action_reason_code', 'Action Reason'), { ...f('pb_value', 'Probation Period (on hire)'), also: ['pb_end'] }, f('nt_value', 'Notice Period (on hire)')] },
   { code: 'SEPARATION', label: 'Staff – termination', group: 'Staff', note: 'Staff profile › Terminate.',
     fields: [f('notification_date', 'Notification Date', true), f('last_working_date', 'Last Working Date', true), f('rehire_eligible', 'Rehire Recommendation', true), f('reason_code', 'Reason'), f('comments', 'Comments')] },
   { code: 'RESIGNATION', label: 'Staff – resignation (employee)', group: 'Staff', note: 'My Profile › Resign.', fields: [f('last_working_date', 'Last Working Date', true), f('reason_code', 'Reason', true), f('comments', 'Comments')] },
@@ -57,18 +59,32 @@ export const RULE_PAGES: RulePage[] = [
 
 export const rulePage = (code: string) => RULE_PAGES.find((p) => p.code === code);
 
-/** Fields of a page made mandatory / optional: name → 'Y' | 'N'. */
-export const fieldRules = cache(async (enterpriseId: string, page: string) => {
-  const rows = await sql`select field_name, required_flag from field_rule where enterprise_id = ${enterpriseId} and page_code = ${page}`;
-  return Object.fromEntries(rows.map((r) => [r.field_name as string, r.required_flag as 'Y' | 'N'])) as Record<string, 'Y' | 'N'>;
+export type FieldSetting = { required: boolean; visible: boolean };
+
+/** Settings of a page's fields: name → mandatory / visible (only fields with a saved setting). */
+export const fieldSettings = cache(async (enterpriseId: string, page: string) => {
+  const rows = await sql`select field_name, required_flag, visible_flag from field_rule where enterprise_id = ${enterpriseId} and page_code = ${page}`;
+  return Object.fromEntries(rows.map((r) => [r.field_name as string, { required: r.required_flag === 'Y', visible: r.visible_flag !== 'N' }])) as Record<string, FieldSetting>;
 });
 
-/** The fields of a page that are mandatory by setting (not counting the always-mandatory ones). */
+/** Fields of a page made mandatory: name → 'Y' (kept for callers that only need that). */
+export const fieldRules = async (enterpriseId: string, page: string) =>
+  Object.fromEntries(Object.entries(await fieldSettings(enterpriseId, page)).filter(([, s]) => s.required && s.visible).map(([k]) => [k, 'Y' as const])) as Record<string, 'Y' | 'N'>;
+
+/** The fields of a page that are mandatory by setting (not counting the always-mandatory ones; never hidden ones). */
 export async function requiredFields(enterpriseId: string, page: string) {
   const p = rulePage(page);
   if (!p) return [];
-  const r = await fieldRules(enterpriseId, page);
-  return p.fields.filter((x) => !x.locked && r[x.name] === 'Y');
+  const s = await fieldSettings(enterpriseId, page);
+  return p.fields.filter((x) => !x.locked && s[x.name]?.required && s[x.name]?.visible !== false);
+}
+
+/** The fields hidden on a page. */
+export async function hiddenFields(enterpriseId: string, page: string) {
+  const p = rulePage(page);
+  if (!p) return [];
+  const s = await fieldSettings(enterpriseId, page);
+  return p.fields.filter((x) => !x.locked && s[x.name]?.visible === false);
 }
 
 const filled = (v: FormDataEntryValue | null | undefined) => (v instanceof File ? v.size > 0 : typeof v === 'string' ? v.trim() !== '' : false);

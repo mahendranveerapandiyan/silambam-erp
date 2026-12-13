@@ -88,7 +88,7 @@ async function submitHire(u: SessionUser, kind: PersonKind, o: Record<string, st
 
 /** Photo, additional fields and login roles of a hire / admission form. */
 async function hireExtras(u: SessionUser, kind: PersonKind, o: Record<string, string | null>, fd: FormData): Promise<HireExtras> {
-  // Configuration › Mandatory Fields
+  // Configuration › Field Settings
   if (!o.existing_person_number && !o.from_student) await enforceRequired(u.enterpriseId, kind, fd);
   await enforceRequired(u.enterpriseId, `${kind}_ASSIGNMENT`, fd);
   if (kind === 'STUDENT') await enforceRequired(u.enterpriseId, 'STUDENT_PARENTS', fd);

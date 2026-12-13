@@ -393,13 +393,19 @@ export async function saveFieldRules(page: string, fd: FormData) {
     const { rulePage } = await import('@/lib/fieldRules');
     const p = rulePage(page);
     if (!p) throw new Error('Unknown page');
-    const on = new Set(fd.getAll('required').map(String));
+    const req = new Set(fd.getAll('required').map(String)), vis = new Set(fd.getAll('visible').map(String));
+    const open = p.fields.filter((x) => !x.locked);
     await sql.begin(async (tx) => {
       await tx`delete from field_rule where enterprise_id = ${u.enterpriseId} and page_code = ${page}`;
-      for (const x of p.fields.filter((x) => !x.locked && on.has(x.name)))
-        await tx`insert into field_rule (enterprise_id, page_code, field_name, required_flag, last_updated_by) values (${u.enterpriseId}, ${page}, ${x.name}, 'Y', ${u.username})`;
+      for (const x of open) {
+        const visible = vis.has(x.name), required = visible && req.has(x.name);
+        if (visible && !required) continue; // the default: shown, optional
+        await tx`insert into field_rule (enterprise_id, page_code, field_name, required_flag, visible_flag, last_updated_by)
+          values (${u.enterpriseId}, ${page}, ${x.name}, ${required ? 'Y' : 'N'}, ${visible ? 'Y' : 'N'}, ${u.username})`;
+      }
     });
-    const n = p.fields.filter((x) => !x.locked && on.has(x.name)).length;
-    return { msg: `${p.label}: ${n ? `${n} field(s) now mandatory` : 'no extra mandatory fields'}.` };
+    const n = open.filter((x) => vis.has(x.name) && req.has(x.name)).length, h = open.filter((x) => !vis.has(x.name)).length;
+    const clash = open.filter((x) => !vis.has(x.name) && req.has(x.name)).length;
+    return { msg: `${p.label}: ${n} mandatory, ${h} hidden.${clash ? ` ${clash} hidden field(s) were not made mandatory.` : ''}` };
   });
 }

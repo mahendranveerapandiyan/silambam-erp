@@ -5,6 +5,7 @@ import { DatedSelect } from './DatedSelect';
 import { AdditionalFields } from './AdditionalFields';
 import { ShowFor } from './client';
 import { fieldRules } from '@/lib/fieldRules';
+import { RequiredMarks } from './RequiredMarks';
 
 /**
  * Renders the configurable fields of a registry entity. Lookup and reference
@@ -12,7 +13,7 @@ import { fieldRules } from '@/lib/fieldRules';
  * only values effective on that date are offered, with their names on that date.
  */
 export async function EntityFields({ e: e0, values, enterpriseId, dateField }: { e: Entity; values: Record<string, any>; asOf?: string; enterpriseId: string; dateField: string }) {
-  // Configuration › Mandatory Fields can make more fields mandatory
+  // Configuration › Field Settings can make more fields mandatory
   const rules = await fieldRules(enterpriseId, `setup:${e0.key}`);
   const e: Entity = { ...e0, fields: e0.fields.map((f) => ({ ...f, required: f.required || rules[f.name] === 'Y' })) };
   const yesNo = await datedLookupOptions('YES_NO');
@@ -76,6 +77,7 @@ export async function EntityFields({ e: e0, values, enterpriseId, dateField }: {
       })}
       {[...new Set(e.fields.filter((f) => f.showWhen).map((f) => f.showWhen!.field))].map((c) => <ShowFor key={c} select={c} />)}
       <AdditionalFields enterpriseId={enterpriseId} context={`setup:${e.key}`} attributes={values.attributes} dateField={dateField} />
+      <RequiredMarks enterpriseId={enterpriseId} page={`setup:${e.key}`} />
     </>
   );
 }

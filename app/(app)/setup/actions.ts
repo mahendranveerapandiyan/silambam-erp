@@ -35,7 +35,7 @@ async function keepLocked(tx: Tx, e: Entity, id: string, vals: Record<string, an
 /** Field values from the form (multi-select lookups come as several values). */
 async function parse(e0: Entity, fd: FormData, enterpriseId: string) {
   const o = formObj(fd);
-  // Configuration › Mandatory Fields can make more fields mandatory
+  // Configuration › Field Settings can make more fields mandatory
   const rules = await fieldRules(enterpriseId, `setup:${e0.key}`);
   const e: Entity = { ...e0, fields: e0.fields.map((f) => ({ ...f, required: f.required || rules[f.name] === 'Y' })) };
   const v: Record<string, any> = {};
