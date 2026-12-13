@@ -8,12 +8,12 @@ export type UserCategory = (typeof USER_CATEGORIES)[number];
 const DEFAULTS: Record<UserCategory, UserNameRule> = {
   STAFF: { method_code: 'STAFF_NUMBER', separator: '.' },
   STUDENT: { method_code: 'STUDENT_NUMBER', separator: '.' },
-  PARENT: { method_code: 'MANUAL', separator: '.' },
+  PARENT: { method_code: 'MOBILE', separator: '.' },
 };
 
 /** The rule in force for staff / students / parents (Configuration › User Name Rules). */
 export async function userNameRule(enterpriseId: string, category: UserCategory, tx: Tx = sql): Promise<UserNameRule> {
-  // students always use their student number and parents are always typed manually
+  // students always use their student number and parents their mobile number
   if (category !== 'STAFF') return DEFAULTS[category];
   const [r] = await tx`select method_code, separator from user_name_rule where enterprise_id = ${enterpriseId} and person_category = ${category}`;
   return (r as UserNameRule | undefined) ?? DEFAULTS.STAFF;
@@ -44,10 +44,11 @@ const taken = async (tx: Tx, username: string) => {
  *   STAFF_NUMBER / STUDENT_NUMBER – the staff / student number (must be free)
  *   FIRST_LAST – first.last; a number is added if already used (ravi.kumar2)
  *   EMAIL – the person's email address (must be given and free)
+ *   MOBILE – the parent's 10-digit mobile number (must be given and free)
  *   MANUAL – the typed user name
  */
 export async function makeUsername(tx: Tx, enterpriseId: string, category: UserCategory,
-  p: { number?: string | null; first?: string | null; last?: string | null; email?: string | null; typed?: string | null }) {
+  p: { number?: string | null; first?: string | null; last?: string | null; email?: string | null; typed?: string | null; mobile?: string | null }) {
   const rule = await userNameRule(enterpriseId, category, tx);
   const fixed = async (name: string | null | undefined, what: string) => {
     const n = (name ?? '').trim().toLowerCase();
@@ -59,6 +60,12 @@ export async function makeUsername(tx: Tx, enterpriseId: string, category: UserC
     case 'STAFF_NUMBER': return fixed(p.number, 'staff number');
     case 'STUDENT_NUMBER': return fixed(p.number, 'student number');
     case 'EMAIL': return fixed(p.email, 'email id');
+    case 'MOBILE': {
+      const { mobileUsername } = await import('./siblings');
+      const m = mobileUsername(p.mobile ?? p.typed);
+      if (!m) throw new Error('The parent login user name is the parent\'s 10-digit mobile number – enter a valid mobile number.');
+      return fixed(m, 'parent mobile number');
+    }
     case 'FIRST_LAST': {
       const base = nameUsername(p.first, p.last, rule.separator ?? '.');
       if (!base) throw new Error('The login user name is formed from the first and last name, but no name was given.');

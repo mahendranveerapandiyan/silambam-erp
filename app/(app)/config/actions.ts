@@ -208,6 +208,16 @@ export async function saveUser(id: string | null, fd: FormData) {
           const info = await personLoginInfo(tx, o.person_id, todayISO(), roles.includes('STUDENT') ? 'STUDENT' : 'STAFF');
           if (!info) throw new Error('The linked person has no staff or student record.');
           o.username = await makeUsername(tx, u.enterpriseId, info.category, { number: info.number, first: info.first, last: info.last, email: info.email });
+        } else if (roles.includes('PARENT')) {
+          // parents: user name = the parent's mobile number (typed, or the first student's primary contact)
+          const { mobileUsername } = await import('@/lib/siblings');
+          let mobile = o.parent_mobile;
+          if (!mobile && students.length) [{ phone: mobile } = { phone: null }] = await tx`select phone from person_contact where person_id = ${students[0]} and phone is not null order by primary_flag desc, id limit 1`;
+          const m = mobileUsername(mobile);
+          if (!m) throw new Error(mobile ? `${mobile} is not a 10-digit mobile number – the parent's mobile number is the user name.` : "Enter the parent's mobile number (it is the user name), or add a student whose primary contact has a mobile number.");
+          const [ex] = await tx`select id, username from user_account where lower(username) = ${m}`;
+          if (ex) throw new Error(`A login with the mobile number ${m} already exists. Open it (Configuration › Users) and add the student there instead.`);
+          o.username = m;
         } else {
           if (!o.username) throw new Error('Username is required (or link a staff / student number to generate it)');
           if ((await tx`select 1 from user_account where lower(username) = lower(${o.username})`).length) throw new Error(`User name "${o.username.toLowerCase()}" is already used by another login.`);

@@ -20,7 +20,7 @@ export default async function UserNameRules({ searchParams }: { searchParams: SP
   };
   return (
     <div className="max-w-4xl">
-      <PageHeader title="User Name Rules" subtitle="How the user name of a new login is formed. It is filled in automatically when a login is created for a staff member or student." />
+      <PageHeader title="User Name Rules" subtitle="How the user name of a new login is formed. It is filled in automatically when a login is created for a staff member, student or parent." />
       <Flash sp={await searchParams} />
       <div className="space-y-4">
         <EditableForm action={saveUserNameRule} canEdit={write}>
@@ -51,7 +51,7 @@ export default async function UserNameRules({ searchParams }: { searchParams: SP
         </div>
         <div className="card">
           <h2 className="h2">Parents</h2>
-          <p className="text-sm">User name and login are <b>created manually</b> – typed on the admission form or under Configuration › Users (e.g. the parent&apos;s mobile number).</p>
+          <p className="text-sm">User name = the parent&apos;s <b>10-digit mobile number</b> (e.g. 9876543210) – the primary contact&apos;s mobile on the admission form, or Parent Mobile under Configuration › Users. A parent with several children has one login: a new child with the same mobile number (or a linked sibling) is added to it. Fixed – not configurable.</p>
         </div>
       </div>
     </div>

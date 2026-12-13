@@ -21,19 +21,32 @@ export function UsernamePreview({ method, separator }: { method: string; separat
 }
 
 /**
- * Username box on Users › New User: when a staff / student number is linked the
- * user name is generated (User Name Rules), so the box is locked; parents type it.
+ * Username box on Users › New User:
+ *  - a staff / student number is linked: generated from User Name Rules (locked)
+ *  - Parent role ticked: the parent's 10-digit mobile number (Parent Mobile, or the primary
+ *    contact mobile of the first student given) – locked
+ *  - otherwise typed
  */
 export function UsernameField() {
-  const [linked, setLinked] = useState(false);
+  const [s, setS] = useState({ linked: false, parent: false, mobile: '' });
   useEffect(() => {
-    const p = document.querySelector<HTMLInputElement>('[name="person_number"]');
-    const sync = () => setLinked(!!p?.value.trim());
+    const form = document.querySelector<HTMLInputElement>('[name="person_number"]')?.closest('form');
+    if (!form) return;
+    const sync = () => setS({
+      linked: !!form.querySelector<HTMLInputElement>('[name="person_number"]')?.value.trim(),
+      parent: !!form.querySelector<HTMLInputElement>('input[name="roles"][value="PARENT"]')?.checked,
+      mobile: form.querySelector<HTMLInputElement>('[name="parent_mobile"]')?.value ?? '',
+    });
     sync();
-    p?.addEventListener('input', sync);
-    return () => p?.removeEventListener('input', sync);
+    form.addEventListener('input', sync); form.addEventListener('change', sync);
+    return () => { form.removeEventListener('input', sync); form.removeEventListener('change', sync); };
   }, []);
-  return linked
-    ? <input value="Set automatically from User Name Rules" readOnly className="input bg-slate-50 text-slate-500" />
-    : <input name="username" required className="input lowercase" placeholder="e.g. parent's mobile number" autoComplete="off" />;
+  if (s.linked) return <input value="Set automatically from User Name Rules" readOnly className="input bg-slate-50 text-slate-500" />;
+  if (s.parent) {
+    let d = s.mobile.replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+    if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+    return <input value={d.length === 10 ? d : s.mobile.trim() ? 'Enter a 10-digit mobile number in Parent Mobile' : "The parent's mobile number (Parent Mobile, or the first student's primary contact)"} readOnly className={`input bg-slate-50 ${d.length === 10 ? 'font-mono' : 'text-slate-500'}`} data-parent-username />;
+  }
+  return <input name="username" required className="input lowercase" placeholder="Type the user name" autoComplete="off" />;
 }
