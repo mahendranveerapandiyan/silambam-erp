@@ -11,8 +11,8 @@ export default async function PortalLayout({ children }: { children: React.React
   const ent = await enterpriseInfo(u.enterpriseId);
   return (
     <div className="min-h-screen">
-      <header className="flex h-12 items-center gap-3 px-4 no-print" style={{ background: 'var(--header-bg)', color: 'var(--header-text)' }}>
-        <Link href="/portal" className="font-semibold">{ent?.short_name || ent?.name} · caMpus dAy</Link>
+      <header className="flex h-20 items-center gap-3 px-4 no-print" style={{ background: 'var(--header-bg)', color: 'var(--header-text)' }}>
+        <Link href="/portal" className="flex min-w-0 items-center gap-3 font-semibold">{ent?.logo_url && <img src={ent.logo_url} alt="" className="h-14 w-auto max-w-[10rem] rounded-lg bg-white/90 object-contain p-0.5" data-header-logo />}<span className="truncate">{ent?.short_name || ent?.name} · caMpus dAy</span></Link>
         <div className="ml-auto flex items-center gap-3 text-sm">
           <Link href="/portal/calendar" className="hover:underline">Calendar</Link>
           <Bell u={u} all="/portal/notifications" className="hover:bg-white/10" />
