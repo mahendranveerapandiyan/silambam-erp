@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
-import { eventsFor, targetLabels } from '@/lib/calendar';
+import { examsFor, eventsFor, targetLabels } from '@/lib/calendar';
 import { AdditionalValues } from '@/components/AdditionalFields';
 import { todayISO } from '@/lib/util';
 import { CalendarMonth, Agenda, monthBounds, whenText, eventColor } from '@/components/CalendarView';
@@ -13,7 +13,8 @@ export default async function PortalCalendar({ searchParams }: { searchParams: S
   const today = todayISO();
   const month = /^\d{4}-\d{2}$/.test(s(sp.m) ?? '') ? s(sp.m)! : today.slice(0, 7);
   const b = monthBounds(month);
-  const grid = await eventsFor(u, b.gridStart, b.gridEnd);
+  const grid = [...(await eventsFor(u, b.gridStart, b.gridEnd)), ...(await examsFor(u, b.gridStart, b.gridEnd, { portal: true }))]
+    .sort((x, y) => (x.start_date < y.start_date ? -1 : x.start_date > y.start_date ? 1 : 0));
   const inMonth = grid.filter((e) => e.start_date <= b.last && e.end_date >= b.first);
   const sel = s(sp.e) ? grid.find((e) => String(e.id) === s(sp.e)) ?? (await eventsFor(u, '1900-01-01', '2999-12-31', { includeCancelled: true })).find((e) => String(e.id) === s(sp.e)) : null;
   return (

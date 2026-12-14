@@ -12,7 +12,8 @@ import { academicYearOn } from '@/lib/people';
 import { lk } from '@/lib/lookups';
 import { fmtDate, money, todayISO, addDays } from '@/lib/util';
 import { PageHeader, Stat, Badge, Empty } from '@/components/ui';
-import { GroupedBars, Donut, AreaTrend, MiniCalendar } from '@/components/charts';
+import { GroupedBars, Donut, AreaTrend, MiniCalendar, HBars } from '@/components/charts';
+import { eventsFor, examsFor, viewerScope } from '@/lib/calendar';
 import { addMonths } from '@/lib/util';
 
 export default async function Dashboard() {
@@ -45,11 +46,24 @@ export default async function Dashboard() {
     join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
     join assignment_status_f st on st.id = af.assignment_status_id and ${today}::date between st.effective_start_date and st.effective_end_date
     where a.enterprise_id = ${E} and a.assignment_type = 'STAFF' and st.system_status_code = 'ACTIVE'`;
+  // active students per grade (grade order), plus those without a grade
+  const byGrade = await sql`select af.student_grade_id gid,
+      (select g.name from student_grade_f g where g.id = af.student_grade_id order by (${today}::date between g.effective_start_date and g.effective_end_date) desc, g.effective_start_date desc limit 1) name,
+      (select g.sequence_no from student_grade_f g where g.id = af.student_grade_id order by g.effective_start_date desc limit 1) seq, count(*)::int n
+    from assignment a
+    join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
+    join assignment_status_f st on st.id = af.assignment_status_id and ${today}::date between st.effective_start_date and st.effective_end_date
+    where a.enterprise_id = ${E} and a.assignment_type = 'STUDENT' and st.system_status_code = 'ACTIVE' ${scope}
+    group by af.student_grade_id order by seq nulls last, name`;
+  const gradeBars = byGrade.map((r) => ({ key: r.gid ? String(r.gid) : '', label: r.name ?? 'No grade set', value: r.n }));
   const myItems = u.personId ? await itemsWithStaff(u.personId) : [];
   const [pendEx] = await sql`select count(*)::int n from approval_task t join approval_request r on r.id = t.request_id where t.approver_user_id = ${u.id} and t.status_code = 'PENDING' and r.status_code = 'PENDING'`;
   const [lowStock] = await sql`select count(*)::int n from (select i.id, t.business_unit_id, sum(t.quantity) q, i.reorder_level from item i join stock_txn t on t.item_id = i.id
     where i.enterprise_id = ${E} and i.active_flag = 'Y' group by 1, 2, 4 having sum(t.quantity) <= i.reorder_level) x`;
-  const exams = await sql`select id, name, exam_date, exam_type_code from exam where enterprise_id = ${E} and exam_date between ${today} and ${addDays(today, 60)} and status_code = 'SCHEDULED' order by exam_date limit 5`;
+  // holidays, events and exams from the calendar (what this user may see)
+  const vscope = await viewerScope(u);
+  const upcoming = [...(await eventsFor(u, today, addDays(today, 60), { scope: vscope })), ...(await examsFor(u, today, addDays(today, 60), { scope: vscope }))]
+    .sort((x, y) => (x.start_date < y.start_date ? -1 : x.start_date > y.start_date ? 1 : 0)).slice(0, 8);
   const events = !EVENTS_ENABLED ? [] : await sql`select id, name, start_date, event_type_code from event where enterprise_id = ${E} and end_date >= ${today} and status_code in ('PLANNED','OPEN') order by start_date limit 5`;
   const classes = await myClasses(u, today);
   const classAtt = classes.length > 0 && classes.length <= 20 ? await sql`select class_id, section_id, count(*)::int marked from student_attendance where attendance_date = ${today} group by 1, 2` : [];
@@ -77,9 +91,9 @@ export default async function Dashboard() {
   const month = today.slice(0, 7);
   const monthEnd = addDays(addMonths(month + '-01', 1), -1);
   const marks: Record<string, string[]> = {};
-  for (const r of await sql`select exam_date d, name from exam where enterprise_id = ${E} and to_char(exam_date, 'YYYY-MM') = ${month}`) (marks[r.d] ??= []).push(`Exam: ${r.name}`);
-  for (const r of await sql`select start_date, end_date, name from event where enterprise_id = ${E} and start_date <= ${monthEnd} and end_date >= ${month + '-01'}`)
-    for (let d = r.start_date; d <= r.end_date; d = addDays(d, 1)) if (d.startsWith(month)) (marks[d] ??= []).push(`Event: ${r.name}`);
+  const monthItems = [...(await eventsFor(u, month + '-01', monthEnd, { scope: vscope })), ...(await examsFor(u, month + '-01', monthEnd, { scope: vscope }))];
+  for (const r of monthItems)
+    for (let d = r.start_date as string; d <= r.end_date; d = addDays(d, 1)) if (d.startsWith(month)) (marks[d] ??= []).push(`${r.exam_id ? 'Exam' : r.type_tag === 'HOLIDAY' ? 'Holiday' : r.type_name ?? 'Event'}: ${r.title}`);
   const attPct = att.marked ? (att.present / att.marked) * 100 : null;
 
   return (
@@ -143,9 +157,20 @@ export default async function Dashboard() {
           <div className="mt-1 flex justify-between text-[10px] uppercase text-slate-400"><span>{fmtDate(trendFrom)}</span><span>{fmtDate(today)}</span></div>
         </div>
         <div className="card">
-          <h2 className="h2">{new Date(today + 'T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' })}</h2>
+          <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">{new Date(today + 'T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' })}</h2>
+            {can(u, 'CD_CALENDAR_PRV') && <Link href="/calendar" className="btn btn-sm">Calendar</Link>}</div>
           <MiniCalendar month={month} today={today} marks={marks} />
         </div>
+      </div>
+      <div className="card mb-6" data-students-by-grade>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="h2 mb-0">{can(u, 'CD_ALL_STUDENTS_DATA_PRV') ? 'Active students by grade' : 'My students by grade'}</h2>
+          <span className="text-sm text-slate-500"><b className="text-slate-900">{stu.n}</b> active · {gradeBars.filter((g) => g.key).length} grade(s) · click a grade to list its students</span>
+        </div>
+        {gradeBars.length ? <HBars data={gradeBars} total={stu.n} unit=" students" hrefOf={(k) => (k ? `/students?grade=${k}` : '/students')} /> : <Empty>No active students.</Empty>}
+        {gradeBars.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer text-slate-500">Table view</summary>
+          <table className="tbl mt-2"><thead><tr><th>Grade</th><th className="text-right">Students</th><th className="text-right">Share</th></tr></thead>
+            <tbody>{gradeBars.map((g) => <tr key={g.key || 'none'}><td>{g.label}</td><td className="text-right">{g.value}</td><td className="text-right">{stu.n ? Math.round((g.value / stu.n) * 1000) / 10 : 0}%</td></tr>)}</tbody></table></details>}
       </div>
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="card">
@@ -160,10 +185,14 @@ export default async function Dashboard() {
           })}
           {!classes.length && <Empty>No classes assigned.</Empty>}
         </div>
-        <div className="card">
-          <h2 className="h2">Upcoming Exams</h2>
-          {exams.map((e) => <div key={e.id} className="flex justify-between border-b border-black/5 py-1.5 text-sm"><Link className="link" href={`/exams/${e.id}`}>{e.name}</Link><span>{fmtDate(e.exam_date)}</span></div>)}
-          {!exams.length && <Empty>None in the next 60 days.</Empty>}
+        <div className="card" data-upcoming>
+          <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Upcoming – exams, holidays &amp; events</h2>{can(u, 'CD_CALENDAR_PRV') && <Link href="/calendar" className="text-sm link">All</Link>}</div>
+          {upcoming.map((e) => (
+            <div key={e.id} className="flex items-center justify-between gap-2 border-b border-black/5 py-1.5 text-sm">
+              <Link className="link truncate" href={e.link ?? `/calendar?m=${String(e.start_date).slice(0, 7)}&e=${e.id}`}>{e.title}</Link>
+              <span className="flex shrink-0 items-center gap-2"><Badge color={e.exam_id ? 'purple' : e.type_tag === 'HOLIDAY' ? 'red' : 'blue'}>{e.exam_id ? 'Exam' : e.type_tag === 'HOLIDAY' ? 'Holiday' : e.type_name ?? 'Event'}</Badge>{fmtDate(e.start_date)}{e.end_date !== e.start_date && ` – ${fmtDate(e.end_date)}`}</span>
+            </div>))}
+          {!upcoming.length && <Empty>Nothing in the next 60 days.</Empty>}
         </div>
         {EVENTS_ENABLED && (<div className="card">
           <h2 className="h2">Upcoming Events</h2>

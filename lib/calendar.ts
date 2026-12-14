@@ -254,3 +254,31 @@ export async function maybeSendCalendarReminders() {
     }
   } catch (e) { console.error('Calendar reminders failed', e); }
 }
+
+/**
+ * Exams as calendar entries (same shape as calendar events, id "exam-<id>", `link` to open).
+ * Staff see the exams of their part of the school (school-wide exams, their business unit / classes, or
+ * exams their students sit); parents and students see the exams their children sit.
+ */
+export async function examsFor(u: SessionUser, from: string, to: string, opts: { scope?: Scope | null; portal?: boolean } = {}) {
+  const s = opts.scope === undefined ? await viewerScope(u) : opts.scope;
+  const kids = opts.portal ? [
+    ...(u.roles.includes('STUDENT') && u.personId ? [String(u.personId)] : []),
+    ...(await sql`select person_id from user_student_access where user_id = ${u.id}`).map((r) => String(r.person_id)),
+  ] : [];
+  const L = (a: string[]) => (a.length ? sql`in ${sql(a)}` : sql`in (null)`);
+  const rows = await sql`select x.id, x.name, x.exam_date, x.status_code, x.exam_type_code,
+      (select meaning from lookup_value where lookup_type = 'EXAM_TYPE' and lookup_code = x.exam_type_code) type_name
+    from exam x where x.enterprise_id = ${u.enterpriseId} and x.exam_date between ${from} and ${to}
+      and ${opts.portal ? sql`x.status_code <> 'DRAFT' and exists (select 1 from exam_candidate c where c.exam_id = x.id and c.person_id ${L(kids)})`
+        : s === null ? sql`true`
+        : sql`x.status_code <> 'DRAFT' and ((x.business_unit_id is null and x.class_id is null) or x.business_unit_id ${L(s.bu)} or x.class_id ${L(s.cl)}
+            or exists (select 1 from exam_candidate c join assignment a on a.person_id = c.person_id and a.assignment_type = 'STUDENT'
+              join assignment_f af on af.id = a.id and x.exam_date between af.effective_start_date and af.effective_end_date where c.exam_id = x.id and af.class_id ${L(s.cl)}))`}
+    order by x.exam_date, x.id`;
+  return rows.map((r): Row => ({
+    id: `exam-${r.id}`, exam_id: String(r.id), title: r.name as string, event_type_code: 'EXAM', type_name: (r.type_name as string) ?? 'Exam', type_tag: null,
+    start_date: r.exam_date as string, end_date: r.exam_date as string, start_time: null, end_time: null, location: null, description: null,
+    status_code: 'ACTIVE', exam_status: r.status_code as string, link: opts.portal ? '/portal' : `/exams/${r.id}`,
+  }));
+}

@@ -59,7 +59,7 @@ export function CalendarMonth({ month, events, base, today, extra = {} }: { mont
             <div key={d} className={`min-h-24 border-b border-r border-slate-200 p-1 ${inMonth ? '' : 'bg-slate-50/60 text-slate-400'} ${holiday ? 'bg-red-50/40' : ''}`} data-day={d}>
               <div className={`mb-1 text-right text-xs ${d === today ? 'font-bold' : ''}`}><span className={d === today ? 'rounded-full bg-sky-600 px-1.5 py-0.5 text-white' : ''}>{Number(d.slice(8))}</span></div>
               <div className="space-y-0.5">{list.slice(0, 3).map((e) => (
-                <Link key={e.id} href={href({ m: month, e: String(e.id) })} className={`block truncate rounded border px-1 text-[11px] leading-5 ${eventColor(e)}`} title={`${e.title} · ${whenText(e)}`} data-event-chip>
+                <Link key={e.id} href={e.link ?? href({ m: month, e: String(e.id) })} className={`block truncate rounded border px-1 text-[11px] leading-5 ${eventColor(e)}`} title={`${e.exam_id ? 'Exam: ' : ''}${e.title} · ${whenText(e)}`} data-event-chip={e.exam_id ? 'exam' : 'event'}>
                   {e.start_time && e.start_date === d ? `${String(e.start_time).slice(0, 5)} ` : ''}{e.title}
                 </Link>))}
                 {list.length > 3 && <div className="text-[11px] text-slate-500">+{list.length - 3} more</div>}
@@ -80,8 +80,8 @@ export function Agenda({ events, base, month, selected, extra = {} }: { events: 
       {!events.length && <p className="muted">Nothing on the calendar this month.</p>}
       <ul className="divide-y divide-slate-100">{events.map((e) => (
         <li key={e.id} className={`py-2 ${String(e.id) === selected ? 'bg-sky-50' : ''}`}>
-          <Link href={`${base}?${new URLSearchParams({ ...extra, m: month, e: String(e.id) })}`} className="flex flex-wrap items-center gap-2">
-            <span className={`rounded border px-1.5 text-xs ${eventColor(e)}`}>{e.type_tag === 'HOLIDAY' ? 'Holiday' : e.type_name ?? e.event_type_code}</span>
+          <Link href={e.link ?? `${base}?${new URLSearchParams({ ...extra, m: month, e: String(e.id) })}`} className="flex flex-wrap items-center gap-2" data-agenda-item={e.exam_id ? 'exam' : 'event'}>
+            <span className={`rounded border px-1.5 text-xs ${eventColor(e)}`}>{e.type_tag === 'HOLIDAY' ? 'Holiday' : e.exam_id ? `Exam${e.exam_status === 'DRAFT' ? ' (draft)' : e.exam_status === 'PUBLISHED' ? ' · results out' : ''}` : e.type_name ?? e.event_type_code}</span>
             <span className={`font-medium ${e.status_code === 'CANCELLED' ? 'line-through text-slate-400' : ''}`}>{e.title}</span>
             <span className="text-sm text-slate-500">{whenText(e)}</span>
             {e.status_code === 'CANCELLED' && <span className="text-xs font-semibold text-red-700">cancelled</span>}

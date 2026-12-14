@@ -14,6 +14,7 @@ import { assignCandidates, removeCandidate, publishResults, rollbackResults } fr
 import { deleteExam } from '../setupActions';
 import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
+import { staffHoliday } from '@/lib/calendar';
 
 export default async function ExamPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
@@ -68,6 +69,11 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
         subtitle={<>{exam.exam_scope === 'CLASS' && <><Badge color="purple">Class assessment</Badge> · </>}{L('EXAM_TYPE', exam.exam_type_code)} · {exam.ay_name} · {fmtDate(exam.exam_date)} · <Badge color={exam.status_code === 'PUBLISHED' ? 'green' : 'blue'}>{L('EXAM_STATUS', exam.status_code)}</Badge></>}
         actions={<>{(can(u, 'CD_EXAM_SETUP_PRV') || manage) && <Link href={`/exams/${id}/setup?step=1`} className="btn">{manage && !closed ? '✎ Exam Setup' : 'Exam Setup'}</Link>}<Link href="/exams" className="btn">All exams</Link></>} />
       <Flash sp={sp} />
+      {await (async () => {
+        // Calendar: a holiday on the exam date (whole school or the exam's business unit)
+        const h = await staffHoliday(u.enterpriseId, exam.exam_date, exam.business_unit_id ? String(exam.business_unit_id) : null);
+        return h ? <div className="card mb-4 border-red-200 bg-red-50 text-sm" data-exam-holiday>📅 {fmtDate(exam.exam_date)} is a holiday in the calendar: <b>{h}</b>. Check the exam date.</div> : null;
+      })()}
       {rules.length > 0 && <div className="mb-3 flex flex-wrap gap-2 text-xs">{rules.map((r) => <Badge key={r as string} color="gray">{r}</Badge>)}</div>}
       <Tabs tabs={tabs} active={tab} base={`/exams/${id}`} />
       {tab === 'candidates' && <Candidates />}

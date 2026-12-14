@@ -113,7 +113,7 @@ export function MiniCalendar({ month, today, marks }: { month: string; today: st
       </div>
       <div className="mt-2 flex gap-3 text-[11px] text-slate-500">
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-slate-900" />Today</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[var(--accent-color)]" />Exam / event</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[var(--accent-color)]" />Exam / holiday / event (hover a day)</span>
       </div>
     </div>
   );
@@ -126,4 +126,32 @@ function niceStep(max: number) {
 }
 function short(n: number) {
   return n >= 1e7 ? `${+(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `${+(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);
+}
+
+/**
+ * Horizontal bars for one measure across categories (e.g. students per grade): one hue, bars from a
+ * shared baseline, label left and value + share right in text ink, hover for the exact figures.
+ */
+export function HBars({ data, total, unit = '', hrefOf }: { data: { label: string; value: number; key: string }[]; total: number; unit?: string; hrefOf?: (key: string) => string }) {
+  const max = Math.max(1, ...data.map((d) => d.value));
+  return (
+    <div className="space-y-1.5" data-hbars>
+      {data.map((d) => {
+        const share = total ? Math.round((d.value / total) * 1000) / 10 : 0;
+        const row = (
+          <div className="group relative grid grid-cols-[minmax(6rem,11rem)_1fr_5.5rem] items-center gap-3 rounded-md px-1 py-1 text-sm hover:bg-slate-50">
+            <span className="truncate text-slate-700" title={d.label}>{d.label}</span>
+            <div className="h-3 rounded-r bg-slate-100/70">
+              <div className="h-3 rounded-r-[4px]" style={{ width: `${(d.value / max) * 100}%`, minWidth: d.value ? 3 : 0, background: SKY }} />
+            </div>
+            <span className="text-right tabular-nums"><b className="text-slate-900">{d.value}</b> <span className="text-xs text-slate-500">{share}%</span></span>
+            <div className="pointer-events-none absolute left-1/3 top-full z-10 mt-1 hidden whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block">
+              <b>{d.label}</b><br />{d.value}{unit} · {share}% of {total}
+            </div>
+          </div>
+        );
+        return hrefOf ? <a key={d.key} href={hrefOf(d.key)} className="block" data-hbar={d.label}>{row}</a> : <div key={d.key} data-hbar={d.label}>{row}</div>;
+      })}
+    </div>
+  );
 }
