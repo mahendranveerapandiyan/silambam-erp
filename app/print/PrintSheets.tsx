@@ -1,18 +1,20 @@
 import Link from 'next/link';
 import type { Row } from '@/lib/db';
-import type { MarksheetData } from '@/lib/marksheetLayout';
+import type { MarksheetData, FontOpt } from '@/lib/marksheetLayout';
 import { layoutOf } from '@/lib/marksheets';
-import { MarksheetPage } from '@/components/MarksheetPage';
+import { MarksheetPage, FontLoader } from '@/components/MarksheetPage';
 import { PrintButton } from '@/components/client';
 
 /** Marksheet pages sized for A4 paper (one per sheet), with a small toolbar that does not print. */
-export function PrintSheets({ t, pages, background, back, toggleHref, note }: { t: Row; pages: { key: string; data: MarksheetData }[]; background: boolean; back: string; toggleHref?: string; note?: string }) {
+export function PrintSheets({ t, fonts, pages, background, back, toggleHref, note }: { t: Row; fonts: FontOpt[]; pages: { key: string; data: MarksheetData }[]; background: boolean; back: string; toggleHref?: string; note?: string }) {
   const land = t.bg_width > t.bg_height;
   const [pw, ph] = land ? [297, 210] : [210, 297];
   const width = `min(${pw}mm, ${ph * (t.bg_width / t.bg_height)}mm)`;
   const els = layoutOf(t);
+  const f = { fonts, def: t.font as string };
   return (
     <div className="ms-print">
+      <FontLoader f={f} elements={els} />
       <style dangerouslySetInnerHTML={{ __html: `
         @page { size: A4 ${land ? 'landscape' : 'portrait'}; margin: 0; }
         body { background: #e2e8f0; }
@@ -33,7 +35,7 @@ export function PrintSheets({ t, pages, background, back, toggleHref, note }: { 
       </div>
       {pages.map((p) => (
         <div key={p.key} className="ms-sheet" data-sheet>
-          <MarksheetPage bgUrl={`/api/marksheet-bg/${t.id}?v=${t.v}`} bgW={t.bg_width} bgH={t.bg_height} elements={els} data={p.data} background={background} />
+          <MarksheetPage bgUrl={`/api/marksheet-bg/${t.id}?v=${t.v}`} bgW={t.bg_width} bgH={t.bg_height} elements={els} data={p.data} background={background} f={f} />
         </div>
       ))}
     </div>

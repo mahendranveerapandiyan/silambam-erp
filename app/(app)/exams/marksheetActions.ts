@@ -2,8 +2,8 @@
 import { sql } from '@/lib/db';
 import { requirePriv, requireUser, assertPriv, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
-import { defaultLayout } from '@/lib/marksheetLayout';
-import { backgroundImage, cleanLayout, issueNumbers, printableCandidates, printsAll } from '@/lib/marksheets';
+import { defaultLayout, validFont } from '@/lib/marksheetLayout';
+import { backgroundImage, cleanLayout, fontFile, issueNumbers, printableCandidates, printsAll } from '@/lib/marksheets';
 
 const BASE = '/exams/marksheets';
 
@@ -43,7 +43,9 @@ export async function saveMarksheetTemplate(id: string, fd: FormData) {
     const o = formObj(fd);
     if (o._part === 'layout') {
       const els = await cleanLayout(u.enterpriseId, o.elements);
-      await sql`update marksheet_template set elements = ${els as any}, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
+      const font = validFont(o.font) ? o.font! : t.font;
+      if (font.startsWith('custom:')) { const [f] = await sql`select 1 from marksheet_font where id = ${font.slice(7)} and enterprise_id = ${u.enterpriseId}`; if (!f) throw new Error('That uploaded font no longer exists – choose another'); }
+      await sql`update marksheet_template set elements = ${els as any}, font = ${font}, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
       return { msg: `Layout saved (${els.length} item${els.length === 1 ? '' : 's'} on the page).` };
     }
     if (!o.name) throw new Error('Enter the template name');
@@ -63,8 +65,8 @@ export async function copyMarksheetTemplate(id: string, fd: FormData) {
   const u = await requirePriv('CD_MARKSHEET_TEMPLATE_PRV', 'WRITE');
   await act(backOf(fd, `${BASE}/${id}`), async () => {
     const t = await ownTemplate(u, id);
-    const [c] = await sql`insert into marksheet_template (enterprise_id, name, description, bg_mime, bg_data, bg_width, bg_height, elements, serial_prefix, serial_next, serial_pad, created_by, last_updated_by)
-      values (${u.enterpriseId}, ${`${t.name} (copy)`}, ${t.description}, ${t.bg_mime}, ${t.bg_data}, ${t.bg_width}, ${t.bg_height}, ${t.elements}, ${t.serial_prefix}, ${t.serial_next}, ${t.serial_pad}, ${u.username}, ${u.username}) returning id`;
+    const [c] = await sql`insert into marksheet_template (enterprise_id, name, description, bg_mime, bg_data, bg_width, bg_height, elements, font, serial_prefix, serial_next, serial_pad, created_by, last_updated_by)
+      values (${u.enterpriseId}, ${`${t.name} (copy)`}, ${t.description}, ${t.bg_mime}, ${t.bg_data}, ${t.bg_width}, ${t.bg_height}, ${t.elements}, ${t.font}, ${t.serial_prefix}, ${t.serial_next}, ${t.serial_pad}, ${u.username}, ${u.username}) returning id`;
     return { to: `${BASE}/${c.id}`, msg: `Copied to “${t.name} (copy)” – upload a different design or change the layout.` };
   });
 }
@@ -94,5 +96,32 @@ export async function printMarksheets(examId: string, fd: FormData) {
     if (!ids.length) throw new Error('Tick the students whose marksheets you want to print (only published results can be printed)');
     await issueNumbers(u, exam, t, ids);
     return { to: `/print/marksheets/${examId}?t=${t.id}&bg=${o.background === 'N' ? 0 : 1}&c=${ids.join(',')}`, msg: `${ids.length} marksheet(s) ready to print` };
+  });
+}
+
+// ------------------------------------------------------------------ fonts
+export async function uploadMarksheetFont(fd: FormData) {
+  const u = await requirePriv('CD_MARKSHEET_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, BASE), async () => {
+    const f = await fontFile(fd.get('font_file'));
+    if (!f) throw new Error('Choose the font file');
+    const name = (formObj(fd).font_name || f.name).slice(0, 60);
+    const [ex] = await sql`select id from marksheet_font where enterprise_id = ${u.enterpriseId} and lower(name) = lower(${name})`;
+    if (ex) throw new Error(`A font called “${name}” is already uploaded – give this one another name`);
+    await sql`insert into marksheet_font (enterprise_id, name, mime, data, created_by) values (${u.enterpriseId}, ${name}, ${f.mime}, ${f.data}, ${u.username})`;
+    return { msg: `Font “${name}” uploaded – choose it as the page font or for any box.` };
+  });
+}
+
+export async function deleteMarksheetFont(id: string, fd: FormData) {
+  const u = await requirePriv('CD_MARKSHEET_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, BASE), async () => {
+    const [f] = await sql`select name from marksheet_font where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!f) throw new Error('Font not found');
+    const key = `custom:${id}`;
+    const used = await sql`select name from marksheet_template where enterprise_id = ${u.enterpriseId} and (font = ${key} or exists (select 1 from jsonb_array_elements(elements) e where e->>'font' = ${key}))`;
+    if (used.length) throw new Error(`“${f.name}” is used by ${used.map((x) => x.name).join(', ')} – choose another font there first`);
+    await sql`delete from marksheet_font where id = ${id}`;
+    return { msg: `Font “${f.name}” deleted.` };
   });
 }

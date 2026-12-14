@@ -14,6 +14,7 @@ export type Element = {
   text?: string;         // text: fixed words; field: optional prefix
   x: number; y: number; w: number; h?: number;
   size?: number;         // pt
+  font?: string;         // a FONTS key or custom:<id>; empty = the template's font
   bold?: boolean;
   upper?: boolean;
   align?: Align;
@@ -64,6 +65,45 @@ export const TABLE_COLS: { key: string; label: string; sample: string[] }[] = [
   { key: 'grade', label: 'Grade', sample: ['A', 'B', 'O', 'A'] },
   { key: 'pf', label: 'Pass / Fail', sample: ['P', 'P', 'P', 'P'] },
 ];
+
+/** Fonts offered for marksheets. Google fonts load from fonts.googleapis.com; the others are on every computer. */
+export type FontOpt = { key: string; label: string; family: string; google?: string; url?: string };
+export const FONTS: FontOpt[] = [
+  { key: 'poppins', label: 'Poppins', family: "'Poppins', Arial, sans-serif", google: 'Poppins:wght@400;700' },
+  { key: 'montserrat', label: 'Montserrat', family: "'Montserrat', Arial, sans-serif", google: 'Montserrat:wght@400;700' },
+  { key: 'roboto', label: 'Roboto', family: "'Roboto', Arial, sans-serif", google: 'Roboto:wght@400;700' },
+  { key: 'opensans', label: 'Open Sans', family: "'Open Sans', Arial, sans-serif", google: 'Open+Sans:wght@400;700' },
+  { key: 'lato', label: 'Lato', family: "'Lato', Arial, sans-serif", google: 'Lato:wght@400;700' },
+  { key: 'oswald', label: 'Oswald (narrow)', family: "'Oswald', Arial, sans-serif", google: 'Oswald:wght@400;700' },
+  { key: 'merriweather', label: 'Merriweather (serif)', family: "'Merriweather', Georgia, serif", google: 'Merriweather:wght@400;700' },
+  { key: 'playfair', label: 'Playfair Display (serif)', family: "'Playfair Display', Georgia, serif", google: 'Playfair+Display:wght@400;700' },
+  { key: 'cinzel', label: 'Cinzel (classic capitals)', family: "'Cinzel', Georgia, serif", google: 'Cinzel:wght@400;700' },
+  { key: 'greatvibes', label: 'Great Vibes (script)', family: "'Great Vibes', cursive", google: 'Great+Vibes' },
+  { key: 'dancing', label: 'Dancing Script (handwriting)', family: "'Dancing Script', cursive", google: 'Dancing+Script:wght@400;700' },
+  { key: 'notosanstamil', label: 'Noto Sans Tamil (தமிழ்)', family: "'Noto Sans Tamil', 'Noto Sans', Arial, sans-serif", google: 'Noto+Sans+Tamil:wght@400;700' },
+  { key: 'muktamalar', label: 'Mukta Malar (தமிழ்)', family: "'Mukta Malar', Arial, sans-serif", google: 'Mukta+Malar:wght@400;700' },
+  { key: 'catamaran', label: 'Catamaran (தமிழ்)', family: "'Catamaran', Arial, sans-serif", google: 'Catamaran:wght@400;700' },
+  { key: 'arial', label: 'Arial', family: 'Arial, Helvetica, sans-serif' },
+  { key: 'times', label: 'Times New Roman', family: "'Times New Roman', Times, serif" },
+  { key: 'georgia', label: 'Georgia', family: 'Georgia, serif' },
+  { key: 'verdana', label: 'Verdana', family: 'Verdana, Geneva, sans-serif' },
+  { key: 'courier', label: 'Courier New', family: "'Courier New', Courier, monospace" },
+];
+export const customFont = (f: { id: string | number; name: string }): FontOpt => ({ key: `custom:${f.id}`, label: `${f.name} (uploaded)`, family: `'MsFont${f.id}', Arial, sans-serif`, url: `/api/marksheet-font/${f.id}` });
+export const fontFamily = (fonts: FontOpt[], key: string | undefined, fallback: string) =>
+  (fonts.find((f) => f.key === key) ?? fonts.find((f) => f.key === fallback) ?? FONTS[0]).family;
+
+/** The CSS that loads the fonts a page uses. */
+export function fontCss(fonts: FontOpt[], used: string[]) {
+  const pick = fonts.filter((f) => used.includes(f.key));
+  const g = pick.filter((f) => f.google).map((f) => `family=${f.google}`);
+  return [
+    g.length ? `@import url('https://fonts.googleapis.com/css2?${g.join('&')}&display=swap');` : '',
+    ...pick.filter((f) => f.url).map((f) => `@font-face { font-family: '${f.family.match(/'([^']+)'/)?.[1]}'; src: url('${f.url}'); font-display: swap; }`),
+  ].join('\n');
+}
+export const usedFonts = (els: Element[], def: string) => [...new Set([def, ...els.map((e) => e.font).filter((x): x is string => !!x)])];
+export const validFont = (k: unknown) => typeof k === 'string' && (FONTS.some((f) => f.key === k) || /^custom:\d+$/.test(k));
 
 export type MarksheetData = { values: Record<string, string>; photoUrl: string | null; rows: Record<string, string>[] };
 
@@ -120,7 +160,7 @@ export function sanitize(raw: unknown, extraKeys: string[] = []): Element[] {
     if (r.kind === 'field') { if (!keys.has(r.key)) continue; e.key = r.key; if (r.text) e.text = String(r.text).slice(0, 60); }
     if (r.kind === 'text') e.text = String(r.text ?? '').slice(0, 500);
     if (r.kind === 'photo' || r.kind === 'table') e.h = num(r.h, 1, 100, 10);
-    if (r.kind !== 'photo') { e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
+    if (r.kind !== 'photo') { if (validFont(r.font)) e.font = r.font; e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
     if (r.kind === 'table') {
       e.rowH = num(r.rowH, 0.5, 20, 3);
       e.cols = (Array.isArray(r.cols) ? r.cols : []).filter((c: any) => c && colKeys.has(c.key)).slice(0, 10)

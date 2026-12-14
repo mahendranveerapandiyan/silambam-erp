@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { FIELDS, TABLE_COLS, SAMPLE, newId, type Element, type TableCol, type Align, type MarksheetData } from '@/lib/marksheetLayout';
-import { ElementBody, boxStyle, pageWidthPt } from './MarksheetPage';
+import { FIELDS, TABLE_COLS, SAMPLE, newId, type Element, type TableCol, type Align, type MarksheetData, type FontOpt } from '@/lib/marksheetLayout';
+import { ElementBody, FontLoader, boxStyle, pageWidthPt } from './MarksheetPage';
 
 /*
  * Drag the student's details, the photo and the subject table onto the uploaded design.
@@ -17,8 +17,10 @@ function N({ v, on, step = 0.1, min = 0, max = 100 }: { v: number | undefined; o
   return <input type="number" className="input !py-1" step={step} min={min} max={max} value={v ?? ''} onChange={(ev) => on(r2(Number(ev.target.value)))} />;
 }
 
-export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [] }: { bgUrl: string; bgW: number; bgH: number; initial: Element[]; extraFields?: Opt[] }) {
+export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], fonts, initialFont }: { bgUrl: string; bgW: number; bgH: number; initial: Element[]; extraFields?: Opt[]; fonts: FontOpt[]; initialFont: string }) {
   const [els, setEls] = useState<Element[]>(initial);
+  const [def, setDef] = useState(initialFont);
+  const fctx = { fonts, def };
   const [sel, setSel] = useState<string | null>(null);
   const [sample, setSample] = useState(true);
   const page = useRef<HTMLDivElement>(null);
@@ -79,6 +81,8 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [] }
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" data-designer>
       <input type="hidden" name="elements" value={JSON.stringify(els)} />
+      <input type="hidden" name="font" value={def} />
+      <FontLoader f={fctx} elements={els} />
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-slate-500">Add:</span>
@@ -86,7 +90,9 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [] }
           <button type="button" className="btn !py-1" onClick={() => add('text')}>+ Fixed text</button>
           <button type="button" className="btn !py-1" onClick={() => add('photo')}>+ Photo</button>
           <button type="button" className="btn !py-1" onClick={() => add('table')}>+ Subject table</button>
-          <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={sample} onChange={(e) => setSample(e.target.checked)} /> Sample values</label>
+          <label className="ml-auto flex items-center gap-1">Page font
+            <select className="input !w-auto !py-1" value={def} onChange={(e) => setDef(e.target.value)} data-page-font>{fonts.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select></label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={sample} onChange={(e) => setSample(e.target.checked)} /> Sample values</label>
         </div>
         <div ref={page} className="relative w-full select-none overflow-hidden rounded border border-slate-300 bg-white shadow-sm"
           style={{ aspectRatio: `${bgW} / ${bgH}`, containerType: 'inline-size', touchAction: 'none' }}
@@ -96,7 +102,7 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [] }
           {els.map((e) => (
             <div key={e.id} data-el={e.kind} style={{ ...boxStyle(e), minHeight: e.h ? undefined : '0.8cqw', cursor: 'move', outline: e.id === sel ? '2px solid #2563eb' : '1px dashed rgba(37,99,235,.55)', background: e.id === sel ? 'rgba(37,99,235,.07)' : undefined }}
               onPointerDown={(ev) => down(ev, e, 'move')}>
-              <ElementBody e={e} data={data} widthPt={widthPt} editing />
+              <ElementBody e={e} data={data} widthPt={widthPt} editing f={fctx} />
               {e.id === sel && <span onPointerDown={(ev) => down(ev, e, 'size')} title="Drag to resize"
                 style={{ position: 'absolute', right: -5, bottom: -5, width: 10, height: 10, background: '#2563eb', borderRadius: 2, cursor: 'nwse-resize' }} />}
             </div>
@@ -128,6 +134,12 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [] }
               {cur.h !== undefined && <label>Height %<N v={cur.h} on={(n) => set(cur.id, { h: n })} min={1} /></label>}
             </div>
             {cur.kind !== 'photo' && <>
+              <label className="block">Font
+                <select className="input !py-1" value={cur.font ?? ''} onChange={(e) => set(cur.id, { font: e.target.value || undefined })} data-el-font
+                  style={{ fontFamily: (fonts.find((f) => f.key === (cur.font || def)) ?? fonts[0]).family }}>
+                  <option value="">Page font ({fonts.find((f) => f.key === def)?.label ?? def})</option>
+                  {fonts.map((f) => <option key={f.key} value={f.key} style={{ fontFamily: f.family }}>{f.label}</option>)}
+                </select></label>
               <div className="grid grid-cols-2 gap-2">
                 <label>Font size (pt)<N v={cur.size} on={(n) => set(cur.id, { size: n })} step={0.5} min={4} max={72} /></label>
                 <label>Colour<input type="color" className="input !h-8 !p-0.5" value={cur.color ?? '#111111'} onChange={(e) => set(cur.id, { color: e.target.value })} /></label>

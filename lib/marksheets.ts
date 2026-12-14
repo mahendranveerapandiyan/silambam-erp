@@ -6,7 +6,7 @@ import { studentScopeSql } from './scope';
 import { activeFields, fieldDisplay } from './fields';
 import { gradingBands, ratingFor } from './examSetup';
 import { fmtDate, todayISO, ageOn } from './util';
-import { sanitize, type Element, type MarksheetData } from './marksheetLayout';
+import { sanitize, FONTS, customFont, type Element, type MarksheetData, type FontOpt } from './marksheetLayout';
 
 /*
  * Marksheets: an uploaded page design per template, filled in for each candidate of an exam
@@ -162,3 +162,26 @@ export async function marksheetData(exam: Row, candidateIds: string[], serials: 
 }
 
 export const layoutOf = (t: Row) => (Array.isArray(t.elements) ? (t.elements as Element[]) : []);
+
+/** Built-in fonts plus the ones the school uploaded. */
+export async function fontOptions(enterpriseId: string): Promise<FontOpt[]> {
+  const own = await sql`select id, name from marksheet_font where enterprise_id = ${enterpriseId} order by name`;
+  return [...FONTS, ...own.map((f) => customFont({ id: String(f.id), name: f.name }))];
+}
+
+const FONT_TYPES: [RegExp, string, (b: Buffer) => boolean][] = [
+  [/\.ttf$/i, 'font/ttf', (b) => b.readUInt32BE(0) === 0x00010000 || b.toString('latin1', 0, 4) === 'true'],
+  [/\.otf$/i, 'font/otf', (b) => b.toString('latin1', 0, 4) === 'OTTO'],
+  [/\.woff$/i, 'font/woff', (b) => b.toString('latin1', 0, 4) === 'wOFF'],
+  [/\.woff2$/i, 'font/woff2', (b) => b.toString('latin1', 0, 4) === 'wOF2'],
+];
+/** An uploaded font file (TTF, OTF, WOFF or WOFF2, at most 5 MB). */
+export async function fontFile(f: FormDataEntryValue | null) {
+  if (!f || typeof f === 'string' || f.size === 0) return null;
+  if (f.size > 5_000_000) throw new Error('The font file is larger than 5 MB');
+  const t = FONT_TYPES.find(([re]) => re.test(f.name));
+  if (!t) throw new Error('Upload a font file: .ttf, .otf, .woff or .woff2');
+  const data = Buffer.from(await f.arrayBuffer());
+  if (data.length < 12 || !t[2](data)) throw new Error('This file is not a valid font');
+  return { mime: t[1], data, name: f.name.replace(/\.[^.]+$/, '') };
+}
