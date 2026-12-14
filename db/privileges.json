@@ -436,6 +436,22 @@
   "seq": 470
  },
  {
+  "code": "CD_PROGRESS_TEMPLATE_PRV",
+  "name": "Progress Card Templates (and progress cards for every class)",
+  "defaults": {},
+  "module": "Exams",
+  "seq": 471
+ },
+ {
+  "code": "CD_PROGRESS_CARD_PRV",
+  "name": "Progress cards – make, write remarks and publish (own classes; all with Progress Card Templates)",
+  "defaults": {
+   "INCHARGE": "W"
+  },
+  "module": "Exams",
+  "seq": 471
+ },
+ {
   "code": "CD_EXAM_FEE_PRV",
   "name": "Exam Fees",
   "module": "Exams",

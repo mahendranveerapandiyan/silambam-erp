@@ -360,3 +360,16 @@ export async function saveSubjectChoices(examId: string, gradeId: string, fd: Fo
     return { msg: `Subject choices have been saved for ${n} student(s).${dropped ? ` Marks of ${dropped} dropped subject(s) were removed.` : ''}` };
   });
 }
+
+/** Exam › Report: keep the extra columns chosen for this exam. */
+export async function saveReportFields(examId: string, fd: FormData) {
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV'], 'READ');
+  await act(backOf(fd), async () => {
+    const exam = await loadExam(examId, u.enterpriseId);
+    const { availableFields } = await import('@/lib/examReport');
+    const ok = new Set((await availableFields(u.enterpriseId)).map((f) => f.key));
+    const fields = [...new Set(fd.getAll('fields').map(String))].filter((f) => ok.has(f));
+    await sql`update exam set report_fields = ${fields} where id = ${examId}`;
+    return { to: `/exams/${examId}?tab=report`, msg: `The report of ${exam.name} now shows ${fields.length ? `${fields.length} extra column(s)` : 'the standard columns'}.` };
+  });
+}

@@ -10,7 +10,8 @@ import { studentScopeSql, seesAllStudents } from '@/lib/scope';
 import { fmtDate, money, todayISO } from '@/lib/util';
 import { PageHeader, Flash, Back, Badge, Empty, Select, Tabs, STATUS_COLOR, type SP, here } from '@/components/ui';
 import { CheckAll, ConfirmButton, ShowFor } from '@/components/client';
-import { assignCandidates, removeCandidate, removeCandidates, notifyExamStaff, publishResults, rollbackResults } from '../actions';
+import { assignCandidates, removeCandidate, removeCandidates, notifyExamStaff, publishResults, rollbackResults, saveReportFields } from '../actions';
+import { examReport, availableFields } from '@/lib/examReport';
 import { deleteExam } from '../setupActions';
 import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
@@ -61,13 +62,13 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     exam.outcome_code === 'PROMOTE' ? `Promotes: ${grades.map((g) => `${g.name} → ${g.target_name ?? '?'}`).join(', ') || 'to the next grade'}${exam.promotion_date ? ` · from ${fmtDate(exam.promotion_date)} into ${exam.promotion_ay_name}` : ''}` : 'Result recorded on the profile only',
   ].filter(Boolean);
   const canAssign = manage || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE');
-  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['subjects', `Subjects (${subjects.length})`]];
+  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ['subjects', `Subjects (${subjects.length})`]];
 
   return (
     <div className="max-w-7xl">
       <PageHeader title={exam.name}
         subtitle={<>{exam.exam_scope === 'CLASS' && <><Badge color="purple">Class assessment</Badge> · </>}{L('EXAM_TYPE', exam.exam_type_code)} · {exam.ay_name} · {fmtDate(exam.exam_date)} · <Badge color={exam.status_code === 'PUBLISHED' ? 'green' : 'blue'}>{L('EXAM_STATUS', exam.status_code)}</Badge></>}
-        actions={<>{manage && exam.status_code === 'SCHEDULED' && <form action={notifyExamStaff.bind(null, id)}><Back to={back} /><ConfirmButton className="btn" message="Remind the class incharges and examiners of this exam's grades to assign their students?">Notify staff</ConfirmButton></form>}{(can(u, 'CD_EXAM_SETUP_PRV') || manage) && <Link href={`/exams/${id}/setup?step=1`} className="btn">{manage && !closed ? '✎ Exam Setup' : 'Exam Setup'}</Link>}<Link href="/exams" className="btn">All exams</Link></>} />
+        actions={<>{manage && exam.status_code === 'SCHEDULED' && <form action={notifyExamStaff.bind(null, id)}><Back to={back} /><ConfirmButton className="btn" message="Remind the class incharges and examiners of this exam's grades to assign their students?">Notify staff</ConfirmButton></form>}{manage && <Link href={`/exams/${id}/copy`} className="btn">Copy exam</Link>}{(can(u, 'CD_EXAM_SETUP_PRV') || manage) && <Link href={`/exams/${id}/setup?step=1`} className="btn">{manage && !closed ? '✎ Exam Setup' : 'Exam Setup'}</Link>}<Link href="/exams" className="btn">All exams</Link></>} />
       <Flash sp={sp} />
       {await (async () => {
         // Calendar: a holiday on the exam date (whole school or the exam's business unit)
@@ -79,6 +80,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
       {tab === 'candidates' && <Candidates />}
       {tab === 'eligible' && canAssign && <Eligible />}
       {tab === 'results' && <Results />}
+      {tab === 'report' && <Report />}
       {tab === 'subjects' && <Subjects />}
       {manage && exam.status_code !== 'PUBLISHED' && !cands.some((c) => c.published_flag === 'Y') && (
         <form action={deleteExam.bind(null, id)} className="mt-6"><Back to={back} />
@@ -86,6 +88,31 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
           <span className="muted ml-2">Possible until results are published.</span></form>)}
     </div>
   );
+
+  async function Report() {
+    const fields = (exam.report_fields ?? []) as string[];
+    const data = await examReport(u, exam, fields);
+    const all = await availableFields(u.enterpriseId);
+    const num = (k: string) => k.startsWith('sub_') || ['total', 'pct', 'attendance', 'age'].includes(k);
+    return (
+      <div className="space-y-3" data-exam-report>
+        <form action={saveReportFields.bind(null, id)} className="card">
+          <Back to={`/exams/${id}?tab=report`} />
+          <details open={!fields.length ? undefined : false}><summary className="cursor-pointer text-sm font-medium">Add fields to the report ({fields.length} added)</summary>
+            <div className="mt-2 grid gap-1 text-sm sm:grid-cols-3 lg:grid-cols-4">{all.map((f) => <label key={f.key} className="flex items-center gap-2"><input type="checkbox" name="fields" value={f.key} defaultChecked={fields.includes(f.key)} /> {f.label}</label>)}</div>
+            <button className="btn btn-sm mt-3">Save columns</button>
+          </details>
+        </form>
+        <div className="card overflow-x-auto">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-slate-600">{data.rows.length} student(s){admin ? '' : ' – your students'}</span>
+            <a className="btn btn-sm" href={`/api/exams/${id}/report`}>Download Excel</a></div>
+          <table className="tbl text-sm"><thead><tr>{data.columns.map((c) => <th key={c.key} className={num(c.key) ? 'text-right' : ''}>{c.label}</th>)}</tr></thead>
+            <tbody>{data.rows.map((r, i) => <tr key={i}>{data.columns.map((c) => <td key={c.key} className={num(c.key) ? 'text-right tabular-nums' : ''}>{r[c.key] ?? '—'}</td>)}</tr>)}</tbody></table>
+          {!data.rows.length && <Empty>No students on this exam{admin ? '' : ' from your classes'}.</Empty>}
+        </div>
+      </div>
+    );
+  }
 
   async function Candidates() {
     // incharges remove their own students; administrators anyone

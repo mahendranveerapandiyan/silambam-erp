@@ -53,7 +53,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
         <img src={`/api/qr/${id}`} alt="Attendance QR" className="h-24 w-24" title="Attendance QR" />
       </div>
       <div className="card" data-portal-upcoming>
-        <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Holidays &amp; Events</h2><Link href="/portal/calendar" className="btn btn-sm">Open calendar</Link></div>
+        <div className="mb-2 flex items-center justify-between"><h2 className="h2 mb-0">Holidays &amp; Events</h2><span className="flex gap-2"><Link href="/portal/progress" className="btn btn-sm">Progress cards</Link><Link href="/portal/calendar" className="btn btn-sm">Open calendar</Link></span></div>
         {upcoming.length ? <ul className="space-y-1 text-sm">{upcoming.map((e) => <li key={e.id}><Link href={`/portal/calendar?m=${String(e.start_date).slice(0, 7)}&e=${e.id}`} className="flex flex-wrap items-center gap-2">
           <span className={`rounded border px-1.5 text-xs ${eventColor(e)}`}>{e.type_tag === 'HOLIDAY' ? 'Holiday' : e.type_name}</span><b>{e.title}</b><span className="text-slate-500">{whenText(e)}</span></Link></li>)}</ul>
           : <p className="muted">Nothing coming up in the next 45 days.</p>}

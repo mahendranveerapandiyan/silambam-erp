@@ -85,6 +85,8 @@ export const MENU: MenuGroup[] = [
       { label: 'Evaluation Templates', href: '/exams/templates', priv: 'CD_EVALUATION_TEMPLATE_PRV' },
       { label: 'Grading Ranges', href: '/exams/grading', priv: 'CD_GRADING_RANGE_PRV' },
       { label: 'Exam Fees', href: '/exams/fees', priv: 'CD_EXAM_FEE_PRV' },
+      { label: 'Progress Cards', href: '/exams/progress', priv: 'CD_PROGRESS_CARD_PRV|CD_PROGRESS_TEMPLATE_PRV' },
+      { label: 'Progress Card Templates', href: '/exams/progress/templates', priv: 'CD_PROGRESS_TEMPLATE_PRV' },
     ],
   },
   {

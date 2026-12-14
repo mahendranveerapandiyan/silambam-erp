@@ -455,3 +455,45 @@ export async function saveOptionalCount(id: string, fd: FormData) {
     return { msg: n ? `Each ${g?.name ?? ''} student of ${e.name} chooses ${n} optional subject(s).` : `${g?.name ?? ''} students of ${e.name} have no optional subjects to choose.` };
   });
 }
+
+/**
+ * Copy an exam into a new draft: details, eligibility rules, grades (with promotion targets and
+ * optional-subject counts), subjects with their parts and evaluation templates, examiners and grading.
+ * Students, marks and fees are not copied. The copy opens in the setup to be checked and finished.
+ */
+export async function copyExam(id: string, fd: FormData) {
+  const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_CLASS_ASSESSMENT_PRV'], 'WRITE');
+  await act(backOf(fd, `/exams/${id}/copy`), async () => {
+    const [src] = await sql`select * from exam where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!src) throw new Error('Exam not found');
+    await assertManageExam(u, src);
+    const o = formObj(fd);
+    if (!o.name || !o.exam_date || !o.academic_year_id) throw new Error('Name, date and academic year are required');
+    const [ay] = await sql`select * from academic_year where id = ${o.academic_year_id} and enterprise_id = ${u.enterpriseId}`;
+    if (!ay) throw new Error('Academic year not found');
+    if (o.exam_date < ay.start_date || o.exam_date > ay.end_date) throw new Error(`The exam date must fall within ${ay.name}`);
+    const [dup] = await sql`select 1 from exam where enterprise_id = ${u.enterpriseId} and academic_year_id = ${o.academic_year_id} and lower(code) = lower(${o.name})`;
+    if (dup) throw new Error(`An exam named ${o.name} already exists in ${ay.name} – choose a different name.`);
+    const sameYear = String(o.academic_year_id) === String(src.academic_year_id);
+    const newId = await sql.begin(async (tx) => {
+      const { id: _i, created_by: _c, creation_date: _d, last_updated_by: _l, last_update_date: _u, ...rest } = src;
+      const [e] = await tx`insert into exam ${tx({
+        ...rest, name: o.name, code: o.name, exam_date: o.exam_date, academic_year_id: o.academic_year_id, status_code: 'DRAFT', setup_step: 8,
+        promotion_date: sameYear ? src.promotion_date : null, promotion_ay_id: sameYear ? src.promotion_ay_id : null, created_by: u.username, last_updated_by: u.username,
+      })} returning id`;
+      const nid = String(e.id);
+      await tx`insert into exam_grade (exam_id, grade_id, target_grade_id, optional_count) select ${nid}, grade_id, target_grade_id, optional_count from exam_grade where exam_id = ${id}`;
+      for (const s of await tx`select * from exam_subject where exam_id = ${id} order by id`) {
+        const { id: sid, exam_id: _x, ...sv } = s;
+        const [ns] = await tx`insert into exam_subject ${tx({ ...sv, exam_id: nid })} returning id`;
+        for (const c of await tx`select * from exam_subject_component where exam_subject_id = ${sid} order by id`) {
+          const { id: _ci, exam_subject_id: _es, ...cv } = c;
+          await tx`insert into exam_subject_component ${tx({ ...cv, exam_subject_id: ns.id })}`;
+        }
+      }
+      await tx`insert into exam_examiner (exam_id, grade_id, person_id) select ${nid}, grade_id, person_id from exam_examiner where exam_id = ${id}`;
+      return nid;
+    });
+    return { to: `/exams/${newId}/setup?step=1`, msg: `${o.name} has been created as a copy of ${src.name} (draft). Check each step, then press “Save & Finish Setup” on the last step to schedule it.` };
+  });
+}
