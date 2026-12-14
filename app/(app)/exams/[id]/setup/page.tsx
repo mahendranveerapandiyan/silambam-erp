@@ -116,7 +116,9 @@ export default async function ExamSetup({ params, searchParams }: { params: Prom
     const part = (i: number) => edit?.combined_flag === 'Y' ? edit.parts[i - 1] : undefined;
     const subBack = `/exams/${id}/setup?step=4&grade=${g.grade_id}`;
     return (
-      <div className="space-y-3">
+      // key: switching grade (or the subject being edited) gives fresh inputs – otherwise a box keeps the
+      // number typed for the previous grade and saving writes it to this one
+      <div className="space-y-3" key={`grade-${g.grade_id}-edit-${edit?.id ?? 'new'}`}>
         <div className="flex flex-wrap gap-2">
           {grades.map((x) => (
             <Link key={x.grade_id} href={`/exams/${id}/setup?step=4&grade=${x.grade_id}`}

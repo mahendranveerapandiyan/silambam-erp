@@ -70,7 +70,7 @@ export default async function Structures({ searchParams }: { searchParams: SP })
         {!rows.length && <Empty>No fee structures for this year. Create one below or copy from a previous year.</Empty>}
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <form id="form" action={saveStructure.bind(null, editing?.id ?? null)} className="card lg:col-span-2">
+        <form id="form" key={editing?.id ?? 'new'} action={saveStructure.bind(null, editing?.id ?? null)} className="card lg:col-span-2">
           <Back to={`/fees/structures?ay=${ay}`} />
           <h2 className="h2">{editing ? `Edit: ${editing.name}` : 'New Fee Structure'}</h2>
           <div className="grid-form">

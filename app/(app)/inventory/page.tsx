@@ -46,7 +46,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
         {!items.length && <Empty />}
       </div>
       {canEdit && (
-        <form id="item" action={editing ? saveOrDelete.bind(null, String(editing.id)) : saveItem.bind(null, null)} className="card">
+        <form id="item" key={editing?.id ?? 'new'} action={editing ? saveOrDelete.bind(null, String(editing.id)) : saveItem.bind(null, null)} className="card">
           <Back to="/inventory" />
           <h2 className="h2">{editing ? `Edit ${editing.code}` : 'New Item'}</h2>
           <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-9">
