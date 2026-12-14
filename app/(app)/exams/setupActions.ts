@@ -396,8 +396,14 @@ export async function saveExamExaminers(id: string, fd: FormData) {
           const why = templateMismatch(await templateSections(p.templateId), p);
           if (why) throw new Error(`${x.subject_name}${x.combined_flag === 'Y' ? ` › ${p.name}` : ''}: ${why} – fix it in stop 5.`);
         }
-    if (e.status_code === 'DRAFT') await sql`update exam set status_code = 'SCHEDULED' where id = ${id}`;
-    return { to: `/exams/${id}`, msg: e.status_code === 'DRAFT' ? `${e.name} has been set up and scheduled. You can now assign students.` : `${e.name} setup has been saved.` };
+    let told = 0;
+    if (e.status_code === 'DRAFT') {
+      await sql`update exam set status_code = 'SCHEDULED' where id = ${id}`;
+      // staff are told to assign their students
+      const { notifyExamScheduled } = await import('@/lib/examNotify');
+      told = await notifyExamScheduled(sql, id, u.displayName ?? u.username, u.id);
+    }
+    return { to: `/exams/${id}`, msg: e.status_code === 'DRAFT' ? `${e.name} has been set up and scheduled. You can now assign students.${told ? ` ${told} staff member(s) were notified to assign their students.` : ''}` : `${e.name} setup has been saved.` };
   });
 }
 

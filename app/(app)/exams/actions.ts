@@ -54,18 +54,60 @@ export async function assignCandidates(examId: string, fd: FormData) {
   });
 }
 
+/** Remove one candidate (their unpaid exam fee is cancelled); returns why not when it cannot be done. */
+async function removeOne(u: SessionUser, examId: string, candidateId: string): Promise<string | null> {
+  const [c] = await sql`select c.*, (select trim(concat_ws(' ', first_name, last_name)) from person_f f where f.id = c.person_id order by effective_start_date desc limit 1) name
+    from exam_candidate c where c.id = ${candidateId} and c.exam_id = ${examId}`;
+  if (!c) return 'not found';
+  try { await assertStudentAccess(u, c.person_id, todayISO()); } catch { return `${c.name}: not one of your students`; }
+  if (c.result_code !== 'PENDING' || c.published_flag === 'Y') return `${c.name}: results already entered`;
+  const [m] = await sql`select count(*)::int n from exam_mark where candidate_id = ${candidateId}`.catch(() => [{ n: 0 }]);
+  if (m?.n) return `${c.name}: marks already entered`;
+  let paid = false;
+  await sql.begin(async (tx) => {
+    if (!(await cancelDemandIfUnpaid(tx, c.fee_demand_id))) { paid = true; return; }
+    await tx`delete from exam_candidate where id = ${candidateId}`;
+  });
+  return paid ? `${c.name}: exam fee already paid – cancel the receipt first (Fees), then remove` : null;
+}
+
+/** Remove the ticked candidates (administrators: anyone; incharges: their students). */
+export async function removeCandidates(examId: string, fd: FormData) {
+  const u = await requirePriv('CD_EXAM_CANDIDATE_PRV', 'WRITE');
+  await act(backOf(fd), async () => {
+    const exam = await loadExam(examId, u.enterpriseId);
+    if (['PUBLISHED', 'CANCELLED'].includes(exam.status_code)) throw new Error('Exam is closed');
+    const ids = [...new Set(fd.getAll('cand').map(String))];
+    if (!ids.length) throw new Error('Tick the students to remove');
+    const problems: string[] = [];
+    for (const cid of ids) { const why = await removeOne(u, examId, cid); if (why) problems.push(why); }
+    const done = ids.length - problems.length;
+    if (!done) throw new Error(`Nobody was removed. ${problems.join('; ')}`);
+    return { msg: `${done} student(s) removed from ${exam.name}; their unpaid exam fees are cancelled.${problems.length ? ` Not removed: ${problems.join('; ')}.` : ''}` };
+  });
+}
+
+/** Exam managers: tell the staff again to assign their students. */
+export async function notifyExamStaff(examId: string, fd: FormData) {
+  const u = await requirePriv('CD_EXAM_CANDIDATE_PRV', 'READ');
+  await act(backOf(fd), async () => {
+    const exam = await loadExam(examId, u.enterpriseId);
+    await assertManageExam(u, exam);
+    if (exam.status_code !== 'SCHEDULED') throw new Error('Only a scheduled exam can be announced');
+    const { notifyExamScheduled } = await import('@/lib/examNotify');
+    const n = await notifyExamScheduled(sql, examId, u.displayName ?? u.username, u.id, true);
+    return { msg: n ? `${n} staff member(s) were reminded to assign their students.` : 'No class incharges or examiners were found for the grades of this exam.' };
+  });
+}
+
 export async function removeCandidate(examId: string, candidateId: string, fd: FormData) {
   const u = await requirePriv('CD_EXAM_CANDIDATE_PRV', 'WRITE');
   await act(backOf(fd), async () => {
-    const [c] = await sql`select * from exam_candidate where id = ${candidateId} and exam_id = ${examId}`;
-    if (!c) throw new Error('Candidate not found');
-    await assertStudentAccess(u, c.person_id, todayISO());
-    if (c.result_code !== 'PENDING') throw new Error('Results already entered; cannot remove');
-    await sql.begin(async (tx) => {
-      if (!(await cancelDemandIfUnpaid(tx, c.fee_demand_id))) throw new Error('Exam fee already paid – cancel the receipt first or keep the candidate');
-      await tx`delete from exam_candidate where id = ${candidateId}`;
-    });
-    return { msg: 'The candidate has been removed and the unpaid exam fee cancelled.' };
+    const exam = await loadExam(examId, u.enterpriseId);
+    if (['PUBLISHED', 'CANCELLED'].includes(exam.status_code)) throw new Error('Exam is closed');
+    const why = await removeOne(u, examId, candidateId);
+    if (why) throw new Error(why);
+    return { msg: 'The student has been removed from the exam and the unpaid exam fee cancelled.' };
   });
 }
 

@@ -10,7 +10,7 @@ import { studentScopeSql, seesAllStudents } from '@/lib/scope';
 import { fmtDate, money, todayISO } from '@/lib/util';
 import { PageHeader, Flash, Back, Badge, Empty, Select, Tabs, STATUS_COLOR, type SP, here } from '@/components/ui';
 import { CheckAll, ConfirmButton, ShowFor } from '@/components/client';
-import { assignCandidates, removeCandidate, publishResults, rollbackResults } from '../actions';
+import { assignCandidates, removeCandidate, removeCandidates, notifyExamStaff, publishResults, rollbackResults } from '../actions';
 import { deleteExam } from '../setupActions';
 import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
@@ -67,7 +67,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     <div className="max-w-7xl">
       <PageHeader title={exam.name}
         subtitle={<>{exam.exam_scope === 'CLASS' && <><Badge color="purple">Class assessment</Badge> · </>}{L('EXAM_TYPE', exam.exam_type_code)} · {exam.ay_name} · {fmtDate(exam.exam_date)} · <Badge color={exam.status_code === 'PUBLISHED' ? 'green' : 'blue'}>{L('EXAM_STATUS', exam.status_code)}</Badge></>}
-        actions={<>{(can(u, 'CD_EXAM_SETUP_PRV') || manage) && <Link href={`/exams/${id}/setup?step=1`} className="btn">{manage && !closed ? '✎ Exam Setup' : 'Exam Setup'}</Link>}<Link href="/exams" className="btn">All exams</Link></>} />
+        actions={<>{manage && exam.status_code === 'SCHEDULED' && <form action={notifyExamStaff.bind(null, id)}><Back to={back} /><ConfirmButton className="btn" message="Remind the class incharges and examiners of this exam's grades to assign their students?">Notify staff</ConfirmButton></form>}{(can(u, 'CD_EXAM_SETUP_PRV') || manage) && <Link href={`/exams/${id}/setup?step=1`} className="btn">{manage && !closed ? '✎ Exam Setup' : 'Exam Setup'}</Link>}<Link href="/exams" className="btn">All exams</Link></>} />
       <Flash sp={sp} />
       {await (async () => {
         // Calendar: a holiday on the exam date (whole school or the exam's business unit)
@@ -87,22 +87,33 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     </div>
   );
 
-  function Candidates() {
+  async function Candidates() {
+    // incharges remove their own students; administrators anyone
+    const mine = seesAllStudents(u) ? null : new Set((await sql`select a.person_id from assignment a
+      join assignment_f af on af.id = a.id and ${todayISO()}::date between af.effective_start_date and af.effective_end_date
+      where a.assignment_type = 'STUDENT' and a.person_id in ${sql(cands.length ? cands.map((c) => String(c.person_id)) : ['0'])} ${studentScopeSql(u, todayISO())}`).map((r) => String(r.person_id)));
+    const removable = (c: any) => !closed && canAssign && c.result_code === 'PENDING' && c.published_flag !== 'Y' && (!mine || mine.has(String(c.person_id)));
+    const anyRemovable = cands.some(removable);
     return (
-      <div className="card overflow-x-auto">
-        <table className="tbl"><thead><tr><th>Student</th><th>Grade at assignment</th><th>Exam Fee</th><th>Marks</th><th>%</th><th>Result</th><th>Assigned by</th><th></th></tr></thead>
+      <form action={removeCandidates.bind(null, id)} className="card overflow-x-auto" data-candidates>
+        <Back to={back} />
+        {anyRemovable && <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+          <ConfirmButton className="btn btn-sm" message="Remove the ticked students from this exam? Their unpaid exam fees are cancelled; a paid fee stops the removal of that student.">Remove selected</ConfirmButton>
+          <span className="muted">Tick students to take them out of the exam – their unpaid exam fee is cancelled too.{mine ? ' You can remove the students of your classes.' : ''}</span></div>}
+        <table className="tbl"><thead><tr>{anyRemovable && <th><CheckAll name="cand" /></th>}<th>Student</th><th>Grade at assignment</th><th>Exam Fee</th><th>Marks</th><th>%</th><th>Result</th><th>Assigned by</th><th></th></tr></thead>
           <tbody>{cands.map((c) => (
             <tr key={c.id}>
+              {anyRemovable && <td>{removable(c) && <input type="checkbox" name="cand" value={c.id} aria-label={`Tick ${c.full_name}`} />}</td>}
               <td><Link className="link" href={`/students/${c.person_id}`}>{c.full_name}</Link><div className="text-xs text-gray-500">{c.assignment_number}</div></td>
               <td>{c.grade_name}</td>
               <td>{c.fee_amount ? <>{money(c.fee_amount)} <Badge color={STATUS_COLOR[c.fee_status]}>{L('FEE_PAYMENT_STATUS', c.fee_status)}</Badge></> : '—'}</td>
               <td>{c.total_marks}</td><td>{c.percentage}</td>
               <td><Badge color={STATUS_COLOR[c.result_code]}>{L('EXAM_RESULT', c.result_code)}</Badge>{c.promoted_flag === 'Y' && <Badge color="purple">Promoted</Badge>}</td>
               <td className="text-xs">{c.assigned_by}</td>
-              <td>{!closed && c.result_code === 'PENDING' && <form action={removeCandidate.bind(null, id, c.id)}><Back to={back} /><ConfirmButton className="btn btn-sm" message="Remove this candidate? The unpaid exam fee is cancelled.">Remove</ConfirmButton></form>}</td>
+              <td>{removable(c) && <button className="btn btn-sm" formAction={removeCandidate.bind(null, id, c.id)} data-confirm="Remove this candidate? The unpaid exam fee is cancelled.">Remove</button>}</td>
             </tr>))}</tbody></table>
         {!cands.length && <Empty>No candidates yet. Use “Assign Students”.</Empty>}
-      </div>
+      </form>
     );
   }
 
