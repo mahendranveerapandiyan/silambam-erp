@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { lookupOptions } from '@/lib/lookups';
-import { targetOptions, isAllAccess, editableEvent, targetValue } from '@/lib/calendar';
+import { targetOptions, managesAll, editableEvent, targetValue } from '@/lib/calendar';
 import { todayISO } from '@/lib/util';
 import { EventFormFields } from '@/components/EventFormFields';
 import { PageHeader, Flash, Back, type SP } from '@/components/ui';
@@ -27,7 +27,7 @@ export default async function EditEvent({ params, searchParams }: { params: Prom
       <Flash sp={sp} />
       <form action={saveEvent} className="card space-y-4" data-event-form>
         <Back to={`/calendar/${id}`} /><input type="hidden" name="_id" value={id} />
-        <EventFormFields ev={ev} types={types} targets={targets} chosen={chosen} allAccess={isAllAccess(u)} today={today} extra={<AdditionalFields enterpriseId={u.enterpriseId} context="CALENDAR_EVENT" attributes={ev.attributes} dateField="start_date" />} />
+        <EventFormFields ev={ev} types={types} targets={targets} chosen={chosen} allAccess={managesAll(u)} today={today} extra={<AdditionalFields enterpriseId={u.enterpriseId} context="CALENDAR_EVENT" attributes={ev.attributes} dateField="start_date" />} />
         <RequiredMarks enterpriseId={u.enterpriseId} page="CALENDAR_EVENT" />
         <button className="btn btn-primary">Save</button>
       </form>

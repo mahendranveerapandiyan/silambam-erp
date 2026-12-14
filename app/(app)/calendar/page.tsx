@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
-import { examsFor, eventsFor, viewerScope, targetLabels, canManage, isAllAccess } from '@/lib/calendar';
+import { examsFor, eventsFor, viewerScope, targetLabels, canManage, managesAll } from '@/lib/calendar';
 import { AdditionalValues } from '@/components/AdditionalFields';
 import { todayISO, fmtDateTime } from '@/lib/util';
 import { CalendarMonth, Agenda, monthBounds, whenText, eventColor } from '@/components/CalendarView';
@@ -23,7 +23,7 @@ export default async function Calendar({ searchParams }: { searchParams: SP }) {
     .sort((x, y) => (x.start_date < y.start_date ? -1 : x.start_date > y.start_date ? 1 : 0));
   const inMonth = grid.filter((e) => e.start_date <= b.last && e.end_date >= b.first);
   const sel = s(sp.e) ? grid.find((e) => String(e.id) === s(sp.e)) ?? (await eventsFor(u, '1900-01-01', '2999-12-31', { includeCancelled: manage, scope })).find((e) => String(e.id) === s(sp.e)) : null;
-  const mayEdit = sel && manage && (isAllAccess(u) || String(sel.created_by_user_id) === String(u.id));
+  const mayEdit = sel && manage && (managesAll(u) || String(sel.created_by_user_id) === String(u.id));
   const back = `/calendar?m=${month}${sel ? `&e=${sel.id}` : ''}`;
   return (
     <div className="max-w-7xl">

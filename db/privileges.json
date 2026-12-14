@@ -44,12 +44,19 @@
  },
  {
   "code": "CD_CALENDAR_EVENT_PRV",
-  "name": "Create calendar events & holidays (without 'all students' access: own classes only)",
+  "name": "Create calendar events & holidays (own classes; whole school needs 'Calendar – whole school')",
   "module": "Home",
   "defaults": {
    "INCHARGE": "W"
   },
   "seq": 27
+ },
+ {
+  "code": "CD_CALENDAR_ALL_PRV",
+  "name": "Calendar – holidays & events for the whole school / any class, and change anyone's (without it: own classes only)",
+  "module": "Home",
+  "defaults": {},
+  "seq": 28
  },
  {
   "code": "CD_PORTAL_PRV",

@@ -19,19 +19,35 @@ const PREFIX_OF: Record<TargetType, string> = { BUSINESS_UNIT: 'BU', BRANCH: 'BR
 export type Target = { type: TargetType; id: string };
 export type Scope = { bu: string[]; br: string[]; cl: string[]; se: string[] };
 
+/** Sees every calendar entry. */
 export const isAllAccess = (u: SessionUser) => u.roles.includes('ADMIN') || seesAllStudents(u);
+/**
+ * May add / change entries for the whole school or any business unit, branch or class – and change
+ * anyone's entries. Everyone else with Create calendar events (e.g. a class incharge) adds entries for
+ * their own classes / sections only and changes only their own entries.
+ */
+export const managesAll = (u: SessionUser) => u.roles.includes('ADMIN') || can(u, 'CD_CALENDAR_ALL_PRV', 'WRITE');
 export const canManage = (u: SessionUser) => can(u, 'CD_CALENDAR_EVENT_PRV', 'WRITE');
 
 /** Options for "Who is it for": business units, branches, classes and sections (own classes only without all-students access). */
 export async function targetOptions(u: SessionUser, asOf = todayISO()) {
   const E = u.enterpriseId;
-  if (!isAllAccess(u)) {
-    const mine = await myClasses(u, asOf);
+  if (!managesAll(u)) {
+    // the classes / sections this person is class incharge of (Staff › Class Incharges) – not every class they may view
+    const mine = u.personId ? await sql`select distinct cf.id class_id, s.id section_id, bf.name || ' › ' || cf.name || ' › ' || sf.name label
+      from class_incharge ci
+      join class_f cf on cf.id = ci.class_id and ${asOf}::date between cf.effective_start_date and cf.effective_end_date
+      join business_unit_f bf on bf.id = cf.business_unit_id and ${asOf}::date between bf.effective_start_date and bf.effective_end_date
+      join section s on true join section_f sf on sf.id = s.id and sf.class_id = ci.class_id and ${asOf}::date between sf.effective_start_date and sf.effective_end_date
+      where ci.person_id = ${u.personId} and ${asOf}::date between ci.start_date and ci.end_date and (ci.section_id is null or ci.section_id = s.id)
+      order by label` : [];
     const classes = new Map<string, string>();
     for (const c of mine) classes.set(String(c.class_id), String(c.label).split(' › ').slice(0, 2).join(' › '));
+    const sections = new Map<string, string>();
+    for (const c of mine) sections.set(String(c.section_id), String(c.label));
     return [
       ...[...classes].map(([id, label]) => ({ value: `CL:${id}`, label: `Class · ${label}` })),
-      ...mine.map((c) => ({ value: `SE:${c.section_id}`, label: `Section · ${c.label}` })),
+      ...[...sections].map(([id, label]) => ({ value: `SE:${id}`, label: `Section · ${label}` })),
     ];
   }
   const on = (t: string) => sql`${asOf}::date between ${sql(t)}.effective_start_date and ${sql(t)}.effective_end_date`;
@@ -216,7 +232,7 @@ export async function readEvent(u: SessionUser, fd: FormData) {
   const st = allDay ? null : g('start_time'), et = allDay ? null : g('end_time');
   if (st && et && start === end && et <= st) throw new Error('The end time must be after the start time');
   const targets = parseTargets(fd.getAll('targets').map(String));
-  if (!isAllAccess(u)) {
+  if (!managesAll(u)) {
     if (!targets.length) throw new Error('Choose the classes / sections this is for (you can add events for your own classes only)');
     const allowed = new Set((await targetOptions(u, start)).map((o) => o.value));
     const bad = targets.filter((t) => !allowed.has(`${PREFIX_OF[t.type]}:${t.id}`));
@@ -235,7 +251,7 @@ export async function readEvent(u: SessionUser, fd: FormData) {
 export async function editableEvent(u: SessionUser, id: string) {
   const [ev] = await sql`select * from calendar_event where id = ${id} and enterprise_id = ${u.enterpriseId}`;
   if (!ev) throw new Error('Event not found');
-  if (!canManage(u) || !(isAllAccess(u) || String(ev.created_by_user_id) === String(u.id))) throw new Error('Only the person who created this entry (or an administrator) can change it');
+  if (!canManage(u) || !(managesAll(u) || String(ev.created_by_user_id) === String(u.id))) throw new Error('Only the person who created this entry (or an administrator) can change it');
   return ev;
 }
 
