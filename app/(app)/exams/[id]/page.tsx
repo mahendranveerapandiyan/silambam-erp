@@ -16,6 +16,8 @@ import { deleteExam } from '../setupActions';
 import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
 import { staffHoliday } from '@/lib/calendar';
+import { printsAll } from '@/lib/marksheets';
+import { MarksheetsTab } from './MarksheetsTab';
 
 export default async function ExamPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
@@ -62,7 +64,8 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     exam.outcome_code === 'PROMOTE' ? `Promotes: ${grades.map((g) => `${g.name} → ${g.target_name ?? '?'}`).join(', ') || 'to the next grade'}${exam.promotion_date ? ` · from ${fmtDate(exam.promotion_date)} into ${exam.promotion_ay_name}` : ''}` : 'Result recorded on the profile only',
   ].filter(Boolean);
   const canAssign = manage || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE');
-  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ['subjects', `Subjects (${subjects.length})`]];
+  const canMs = printsAll(u) || can(u, 'CD_MARKSHEET_PRV');
+  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ...(canMs ? [['marksheets', 'Marksheets'] as [string, string]] : []), ['subjects', `Subjects (${subjects.length})`]];
 
   return (
     <div className="max-w-7xl">
@@ -81,6 +84,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
       {tab === 'eligible' && canAssign && <Eligible />}
       {tab === 'results' && <Results />}
       {tab === 'report' && <Report />}
+      {tab === 'marksheets' && canMs && <MarksheetsTab u={u} exam={exam} back={back} />}
       {tab === 'subjects' && <Subjects />}
       {manage && exam.status_code !== 'PUBLISHED' && !cands.some((c) => c.published_flag === 'Y') && (
         <form action={deleteExam.bind(null, id)} className="mt-6"><Back to={back} />

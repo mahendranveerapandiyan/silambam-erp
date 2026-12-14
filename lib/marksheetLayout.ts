@@ -1,0 +1,132 @@
+/*
+ * Marksheet layout: what can be placed on an uploaded marksheet design and where.
+ * Positions and sizes are percentages of the page (x, w of the width; y, h of the height),
+ * font sizes are points on an A4 page – so a layout prints the same at any image resolution.
+ * Shared by the designer (browser) and the print page (server); no server-only imports here.
+ */
+
+export type Align = 'left' | 'center' | 'right';
+export type TableCol = { key: string; x: number; w: number; align: Align };
+export type Element = {
+  id: string;
+  kind: 'field' | 'text' | 'photo' | 'table';
+  key?: string;          // field: what to print
+  text?: string;         // text: fixed words; field: optional prefix
+  x: number; y: number; w: number; h?: number;
+  size?: number;         // pt
+  bold?: boolean;
+  upper?: boolean;
+  align?: Align;
+  color?: string;
+  rowH?: number;         // table: row height, % of page height
+  cols?: TableCol[];     // table columns: x / w are % of the table width
+};
+
+/** Single values that can be placed on the page. */
+export const FIELDS: { key: string; label: string; sample: string }[] = [
+  { key: 'serial_no', label: 'Marksheet No. (S.No)', sample: 'MS-0001' },
+  { key: 'candidate_name', label: 'Name of Candidate', sample: 'ARUN KUMAR' },
+  { key: 'registration_no', label: 'Registration No. (Student No.)', sample: 'STU-00125' },
+  { key: 'person_number', label: 'Person No.', sample: '100125' },
+  { key: 'level_achieved', label: 'Level / Grade achieved (promoted to)', sample: 'Yellow Belt' },
+  { key: 'level', label: 'Level / Grade at exam', sample: 'White Belt' },
+  { key: 'year_of_passing', label: 'Year of Passing', sample: '2026' },
+  { key: 'month_year', label: 'Month & Year of exam', sample: 'December 2026' },
+  { key: 'exam_name', label: 'Exam name', sample: 'Belt Exam – Dec 2026' },
+  { key: 'exam_date', label: 'Exam date', sample: '14/12/2026' },
+  { key: 'exam_type', label: 'Exam type', sample: 'Grade Exam' },
+  { key: 'academic_year', label: 'Academic year', sample: '2026-27' },
+  { key: 'class', label: 'Class', sample: 'Kids Batch' },
+  { key: 'section', label: 'Section', sample: 'A' },
+  { key: 'branch', label: 'Branch', sample: 'Madurai Branch' },
+  { key: 'business_unit', label: 'Business unit', sample: 'Madurai' },
+  { key: 'father', label: "Father's name", sample: 'KUMAR R' },
+  { key: 'mother', label: "Mother's name", sample: 'LATHA K' },
+  { key: 'date_of_birth', label: 'Date of birth', sample: '05/06/2015' },
+  { key: 'age', label: 'Age', sample: '11' },
+  { key: 'gender', label: 'Gender', sample: 'Male' },
+  { key: 'total_max', label: 'Total – full marks', sample: '400' },
+  { key: 'total_pass', label: 'Total – pass marks', sample: '140' },
+  { key: 'total_obtained', label: 'Total – marks obtained', sample: '342' },
+  { key: 'percentage', label: 'Percentage', sample: '85.5%' },
+  { key: 'rating', label: 'Overall grade (rating)', sample: 'A' },
+  { key: 'result', label: 'Result', sample: 'PASS' },
+  { key: 'issue_date', label: 'Date of issue (printing date)', sample: '20/12/2026' },
+];
+
+/** Columns of the subject table. */
+export const TABLE_COLS: { key: string; label: string; sample: string[] }[] = [
+  { key: 'sno', label: 'S.No', sample: ['1', '2', '3', '4'] },
+  { key: 'subject', label: 'Subject', sample: ['Silambam Basics', 'Stick Rotation', 'Footwork', 'Theory'] },
+  { key: 'max', label: 'Full marks', sample: ['100', '100', '100', '100'] },
+  { key: 'pass', label: 'Pass marks', sample: ['35', '35', '35', '35'] },
+  { key: 'marks', label: 'Marks obtained', sample: ['88', '79', '91', '84'] },
+  { key: 'grade', label: 'Grade', sample: ['A', 'B', 'O', 'A'] },
+  { key: 'pf', label: 'Pass / Fail', sample: ['P', 'P', 'P', 'P'] },
+];
+
+export type MarksheetData = { values: Record<string, string>; photoUrl: string | null; rows: Record<string, string>[] };
+
+export const SAMPLE: MarksheetData = {
+  values: Object.fromEntries(FIELDS.map((f) => [f.key, f.sample])),
+  photoUrl: null,
+  rows: [0, 1, 2, 3].map((i) => Object.fromEntries(TABLE_COLS.map((c) => [c.key, c.sample[i]]))),
+};
+
+let n = 0;
+export const newId = () => `e${Date.now().toString(36)}${(n++).toString(36)}`;
+
+/**
+ * A starting layout for a portrait mark sheet: candidate details on the left with the
+ * photo on the right, the subject table in the middle, totals and result below it.
+ * Drag the boxes onto your own design's lines.
+ */
+export function defaultLayout(): Element[] {
+  const f = (key: string, x: number, y: number, w: number, extra: Partial<Element> = {}): Element => ({ id: newId(), kind: 'field', key, x, y, w, size: 11, bold: true, align: 'left', ...extra });
+  return [
+    f('serial_no', 79, 19.4, 10),
+    f('candidate_name', 30.5, 24.2, 38, { upper: true }),
+    f('registration_no', 30.5, 27.3, 38),
+    f('level_achieved', 30.5, 30.4, 38, { upper: true }),
+    f('year_of_passing', 30.5, 33.4, 38),
+    { id: newId(), kind: 'photo', x: 73.9, y: 23, w: 15.9, h: 13.3 },
+    {
+      id: newId(), kind: 'table', x: 10.5, y: 43.6, w: 79.3, h: 27, rowH: 3.2, size: 10.5, bold: false,
+      cols: [
+        { key: 'subject', x: 2, w: 46, align: 'left' }, { key: 'max', x: 49, w: 12.8, align: 'center' }, { key: 'pass', x: 61.8, w: 12.8, align: 'center' },
+        { key: 'marks', x: 74.6, w: 12.7, align: 'center' }, { key: 'grade', x: 87.3, w: 12.7, align: 'center' },
+      ],
+    },
+    f('total_max', 49.3, 71.6, 10.2, { align: 'center' }),
+    f('total_pass', 59.5, 71.6, 10.2, { align: 'center' }),
+    f('total_obtained', 69.6, 71.6, 10.1, { align: 'center' }),
+    f('rating', 79.7, 71.6, 10.1, { align: 'center' }),
+    f('result', 79.7, 74.6, 10.1, { align: 'center', upper: true }),
+  ];
+}
+
+const num = (v: unknown, lo: number, hi: number, d: number) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x * 100) / 100)) : d; };
+const align = (v: unknown): Align => (v === 'center' || v === 'right' ? v : 'left');
+
+/** Clean a layout that came from the browser: known kinds and keys only, numbers kept in range. */
+export function sanitize(raw: unknown, extraKeys: string[] = []): Element[] {
+  if (!Array.isArray(raw)) return [];
+  const keys = new Set([...FIELDS.map((f) => f.key), ...extraKeys]);
+  const colKeys = new Set(TABLE_COLS.map((c) => c.key));
+  const out: Element[] = [];
+  for (const r of raw.slice(0, 200) as any[]) {
+    if (!r || !['field', 'text', 'photo', 'table'].includes(r.kind)) continue;
+    const e: Element = { id: String(r.id || newId()).slice(0, 40), kind: r.kind, x: num(r.x, 0, 100, 10), y: num(r.y, 0, 100, 10), w: num(r.w, 1, 100, 20) };
+    if (r.kind === 'field') { if (!keys.has(r.key)) continue; e.key = r.key; if (r.text) e.text = String(r.text).slice(0, 60); }
+    if (r.kind === 'text') e.text = String(r.text ?? '').slice(0, 500);
+    if (r.kind === 'photo' || r.kind === 'table') e.h = num(r.h, 1, 100, 10);
+    if (r.kind !== 'photo') { e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
+    if (r.kind === 'table') {
+      e.rowH = num(r.rowH, 0.5, 20, 3);
+      e.cols = (Array.isArray(r.cols) ? r.cols : []).filter((c: any) => c && colKeys.has(c.key)).slice(0, 10)
+        .map((c: any) => ({ key: c.key, x: num(c.x, 0, 100, 0), w: num(c.w, 1, 100, 10), align: align(c.align) }));
+    }
+    out.push(e);
+  }
+  return out;
+}

@@ -452,6 +452,22 @@
   "seq": 471
  },
  {
+  "code": "CD_MARKSHEET_TEMPLATE_PRV",
+  "name": "Marksheet Templates (upload designs, place fields)",
+  "defaults": {},
+  "module": "Exams",
+  "seq": 472
+ },
+ {
+  "code": "CD_MARKSHEET_PRV",
+  "name": "Marksheets – print for published results (own students; all with Exam Setup)",
+  "defaults": {
+   "INCHARGE": "W"
+  },
+  "module": "Exams",
+  "seq": 472
+ },
+ {
   "code": "CD_EXAM_FEE_PRV",
   "name": "Exam Fees",
   "module": "Exams",
