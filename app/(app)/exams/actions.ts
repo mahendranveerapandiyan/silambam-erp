@@ -1,8 +1,9 @@
 'use server';
 import { examPublished } from '@/lib/notifications';
+import { announceReleases, LEVELS, scopeOptions } from '@/lib/examRelease';
 import { sql, type Tx } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
-import { act, backOf, formObj, addDays, todayISO } from '@/lib/util';
+import { act, backOf, formObj, addDays, todayISO, fmtDateTime } from '@/lib/util';
 import { eligibleStudents, examFeeFor } from '@/lib/exams';
 import { examSubjects, partSections, partMark, subjectScore, recomputeCandidate, refreshResults, evaluatorGrades, gradingBands, ratingFor, applyGrades } from '@/lib/examSetup';
 import { addDemand, cancelDemandIfUnpaid } from '@/lib/fees';
@@ -245,6 +246,7 @@ export async function publishResults(examId: string, fd: FormData) {
       await tx`update exam set status_code = 'PUBLISHED', last_updated_by = ${u.username}, last_update_date = now() where id = ${examId}`;
     });
     await examPublished(u, exam as { id: string; name: string }, pubIds);
+    try { await announceReleases(examId, u.displayName); } catch (e) { console.error('Result notifications failed', e); }
     const [ayn] = toAy ? await sql`select name from academic_year where id = ${toAy}` : [];
     return { msg: `${exam.name} results of ${published} student(s) have been published${promoted ? ` · ${promoted} student(s) promoted effective ${date}${ayn ? ` into ${ayn.name}` : ''}` : ' and recorded on the student profiles'}${reinstated ? ` · ${reinstated} student(s) who did not pass moved to ${ayn?.name ?? 'the new academic year'} in the same grade (Reinstate)` : ''}.` };
   });
@@ -279,7 +281,7 @@ async function rollBack(tx: Tx, exam: Record<string, any>, cands: Record<string,
       else await dtChange(tx, 'assignment', c.assignment_id, c.reinstated_on, 'CORRECT', { academic_year_id: c.reinstated_from_ay_id, comments: `Move to the new academic year by ${exam.name} rolled back` }, by);
       await tx`update exam_candidate set reinstated_flag = 'N', reinstated_on = null, reinstated_from_ay_id = null, reinstated_to_ay_id = null where id = ${c.id}`;
     }
-    await tx`update exam_candidate set published_flag = 'N' where id = ${c.id}`;
+    await tx`update exam_candidate set published_flag = 'N', result_notified_at = null, marksheet_notified_at = null where id = ${c.id}`;
     undone++;
   }
   const [left] = await tx`select count(*)::int n from exam_candidate where exam_id = ${exam.id} and published_flag = 'Y'`;
@@ -410,5 +412,49 @@ export async function saveReportFields(examId: string, fd: FormData) {
     const fields = [...new Set(fd.getAll('fields').map(String))].filter((f) => ok.has(f));
     await sql`update exam set report_fields = ${fields} where id = ${examId}`;
     return { to: `/exams/${examId}?tab=report`, msg: `The report of ${exam.name} now shows ${fields.length ? `${fields.length} extra column(s)` : 'the standard columns'}.` };
+  });
+}
+
+// ------------------------------------------------------------------ result / marksheet visibility
+/** Add or change when results and/or marksheets become visible to students and parents for a part of the school. */
+export async function saveRelease(examId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/exams/${examId}?tab=visibility`), async () => {
+    const exam = await loadExam(examId, u.enterpriseId);
+    await assertManageExam(u, exam);
+    const o = formObj(fd);
+    const level = LEVELS.some(([k]) => k === o.level) ? o.level! : null;
+    if (!level) throw new Error('Choose for which part of the school this is');
+    let scopeId: string | null = null;
+    if (level !== 'ENTERPRISE') {
+      scopeId = o[`scope_${level}`] ?? null;
+      const opts = (await scopeOptions(exam))[level] ?? [];
+      if (!scopeId || !opts.some((x) => x.id === scopeId)) throw new Error(`Choose the ${LEVELS.find(([k]) => k === level)![1].toLowerCase()}`);
+    }
+    const types = o.what === 'RESULT' ? ['RESULT'] : o.what === 'MARKSHEET' ? ['MARKSHEET'] : ['RESULT', 'MARKSHEET'];
+    let from: string | null = null;
+    if (o.when !== 'HOLD') {
+      if (!o.visible_from || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(o.visible_from)) throw new Error('Enter the date and time from when it is visible (or choose “Keep hidden”)');
+      from = `${o.visible_from}:00+05:30`;
+    }
+    for (const t of types) {
+      await sql`insert into exam_release (exam_id, release_type, scope_level, scope_id, visible_from, created_by, last_updated_by)
+        values (${examId}, ${t}, ${level}, ${scopeId}, ${from}, ${u.username}, ${u.username})
+        on conflict (exam_id, release_type, scope_level, coalesce(scope_id, 0)) do update set visible_from = excluded.visible_from, last_updated_by = excluded.last_updated_by, last_update_date = now()`;
+    }
+    const told = await announceReleases(examId, u.displayName).catch(() => 0);
+    const what = types.length === 2 ? 'Results and marksheets' : types[0] === 'RESULT' ? 'Results' : 'Marksheets';
+    return { msg: `${what}: ${from ? `visible from ${fmtDateTime(from)}` : 'kept hidden until a date is set'}.${told ? ` ${told} notification(s) sent for what is now visible.` : ''}` };
+  });
+}
+
+export async function deleteRelease(examId: string, releaseId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/exams/${examId}?tab=visibility`), async () => {
+    const exam = await loadExam(examId, u.enterpriseId);
+    await assertManageExam(u, exam);
+    await sql`delete from exam_release where id = ${releaseId} and exam_id = ${examId}`;
+    const told = await announceReleases(examId, u.displayName).catch(() => 0);
+    return { msg: `Rule removed – the next wider rule (or the default) now applies.${told ? ` ${told} notification(s) sent for what is now visible.` : ''}` };
   });
 }

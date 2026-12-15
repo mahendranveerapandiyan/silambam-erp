@@ -4,10 +4,12 @@ import { enterpriseInfo } from '@/lib/theme';
 import { logout } from '../actions';
 import { Bell } from '@/components/Bell';
 import { maybeSendCalendarReminders } from '@/lib/calendar';
+import { maybeAnnounceReleases } from '@/lib/examRelease';
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const u = await requireUser();
   await maybeSendCalendarReminders();
+  await maybeAnnounceReleases(); // results / marksheets whose release time has come (throttled)
   const ent = await enterpriseInfo(u.enterpriseId);
   return (
     <div className="min-h-screen">

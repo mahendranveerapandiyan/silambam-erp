@@ -220,3 +220,24 @@ export async function signatureImage(file: FormDataEntryValue | null, drawn: str
 export async function signaturesFor(enterpriseId: string) {
   return sql`select id, name, title, extract(epoch from last_update_date)::bigint v from marksheet_signature where enterprise_id = ${enterpriseId} order by name`;
 }
+
+/** The template for viewing a marksheet in the portal: the one last used for the exam, else the default. */
+export async function portalTemplate(exam: Row) {
+  const [t] = await sql`select id, name, bg_width, bg_height, elements, font, extract(epoch from last_update_date)::bigint v from marksheet_template
+    where enterprise_id = ${exam.enterprise_id} and active_flag = 'Y' and bg_data is not null
+    order by (id = ${exam.marksheet_template_id ?? 0}) desc, default_flag desc, name limit 1`;
+  return t ?? null;
+}
+
+/** A marksheet number for one candidate (given once; viewing in the portal does not count as a print). */
+export async function ensureSerial(exam: Row, templateId: string | number, candidateId: string, by: string) {
+  return sql.begin(async (tx) => {
+    const [have] = await tx`select serial_no from marksheet_issue where candidate_id = ${candidateId}`;
+    if (have) return have.serial_no as string;
+    const [t] = await tx`select * from marksheet_template where id = ${templateId} for update`;
+    const serial = `${t.serial_prefix ?? ''}${String(t.serial_next).padStart(Number(t.serial_pad) || 1, '0')}`;
+    await tx`insert into marksheet_issue (exam_id, candidate_id, template_id, serial_no, print_count, issued_by, last_printed_by) values (${exam.id}, ${candidateId}, ${t.id}, ${serial}, 0, ${by}, ${by})`;
+    await tx`update marksheet_template set serial_next = serial_next + 1 where id = ${t.id}`;
+    return serial;
+  });
+}

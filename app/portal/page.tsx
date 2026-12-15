@@ -1,11 +1,12 @@
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
+import { visibility } from '@/lib/examRelease';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { assignmentFor, personDetail } from '@/lib/people';
 import { lk } from '@/lib/lookups';
 import { paymentQrsFor, totals } from '@/lib/fees';
-import { fmtDate, money, todayISO, monthEndISO } from '@/lib/util';
+import { fmtDate, fmtDateTime, money, todayISO, monthEndISO } from '@/lib/util';
 import { Badge, Empty, Flash, STATUS_COLOR, type SP, s } from '@/components/ui';
 import { eventsFor } from '@/lib/calendar';
 import { whenText, eventColor } from '@/components/CalendarView';
@@ -36,6 +37,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
   const payments = await sql`select * from fee_payment where person_id = ${id} and status_code = 'ACTIVE' order by payment_date desc limit 20`;
   const qrs = await paymentQrsFor(id, today);
   const exams = await sql`select c.*, e.name, e.exam_date, e.exam_type_code, e.status_code exam_status from exam_candidate c join exam e on e.id = c.exam_id where c.person_id = ${id} order by e.exam_date desc`;
+  const vis = await visibility(exams.map((e) => String(e.id))); // results / marksheets released to students & parents
   const upcoming = (await eventsFor(u, today, addDays(today, 45))).slice(0, 6);
   const events = await sql`select ep.*, e.name, e.start_date, e.venue, e.event_type_code from event_participant ep join event e on e.id = ep.event_id where ep.person_id = ${id} order by e.start_date desc`;
 
@@ -83,7 +85,13 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card"><h2 className="h2">Exams</h2>
           <table className="tbl"><tbody>{exams.map((e) => <tr key={e.id}><td>{fmtDate(e.exam_date)}</td><td>{e.name}<div className="text-xs">{L('EXAM_TYPE', e.exam_type_code)}</div></td>
-            <td>{e.published_flag === 'Y' ? <><Badge color={STATUS_COLOR[e.result_code]}>{L('EXAM_RESULT', e.result_code)}</Badge> {e.percentage !== null && `${e.percentage}%`} {e.grade_rating && <Badge color="blue">{e.grade_rating}</Badge>}</> : <Badge>Scheduled</Badge>}</td></tr>)}</tbody></table>
+            <td>{(() => {
+              const v = vis.get(String(e.id));
+              if (e.published_flag === 'Y' && v?.result.visible) return <><Badge color={STATUS_COLOR[e.result_code]}>{L('EXAM_RESULT', e.result_code)}</Badge> {e.percentage !== null && `${e.percentage}%`} {e.grade_rating && <Badge color="blue">{e.grade_rating}</Badge>}
+                {v.marksheet.visible && <div className="mt-1"><a href={`/print/my-marksheet/${e.id}`} target="_blank" className="link text-sm" data-my-marksheet>View / print marksheet</a></div>}</>;
+              if (e.published_flag === 'Y') return <Badge>{v?.result.from ? `Result on ${fmtDateTime(v.result.from)}` : 'Result awaited'}</Badge>;
+              return <Badge>Scheduled</Badge>;
+            })()}</td></tr>)}</tbody></table>
           {!exams.length && <Empty />}</div>
         {EVENTS_ENABLED && (<div className="card"><h2 className="h2">Events</h2>
           <table className="tbl"><tbody>{events.map((e) => <tr key={e.id}><td>{fmtDate(e.start_date)}</td><td>{e.name}<div className="text-xs">{e.venue}</div></td><td>{e.achievement}</td></tr>)}</tbody></table>

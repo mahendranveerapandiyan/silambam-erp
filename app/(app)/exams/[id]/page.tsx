@@ -18,6 +18,7 @@ import { canManageExam } from '@/lib/examAccess';
 import { staffHoliday } from '@/lib/calendar';
 import { printsAll } from '@/lib/marksheets';
 import { MarksheetsTab } from './MarksheetsTab';
+import { VisibilityTab } from './VisibilityTab';
 
 export default async function ExamPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_EXAM_CANDIDATE_PRV', 'CD_EXAM_EXAMINER'], 'READ');
@@ -65,7 +66,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
   ].filter(Boolean);
   const canAssign = manage || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE');
   const canMs = printsAll(u) || can(u, 'CD_MARKSHEET_PRV');
-  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ...(canMs ? [['marksheets', 'Marksheets'] as [string, string]] : []), ['subjects', `Subjects (${subjects.length})`]];
+  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ...(canMs ? [['marksheets', 'Marksheets'] as [string, string]] : []), ['visibility', 'Visibility'], ['subjects', `Subjects (${subjects.length})`]];
 
   return (
     <div className="max-w-7xl">
@@ -85,6 +86,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
       {tab === 'results' && <Results />}
       {tab === 'report' && <Report />}
       {tab === 'marksheets' && canMs && <MarksheetsTab u={u} exam={exam} back={back} />}
+      {tab === 'visibility' && <VisibilityTab exam={exam} back={back} manage={manage} />}
       {tab === 'subjects' && <Subjects />}
       {manage && exam.status_code !== 'PUBLISHED' && !cands.some((c) => c.published_flag === 'Y') && (
         <form action={deleteExam.bind(null, id)} className="mt-6"><Back to={back} />

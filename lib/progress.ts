@@ -2,6 +2,7 @@ import 'server-only';
 import { sql, type Row } from './db';
 import { can, type SessionUser } from './auth';
 import { notify } from './notifications';
+import { visibility } from './examRelease';
 import { fmtDate, todayISO } from './util';
 
 /*
@@ -84,7 +85,8 @@ export async function buildCard(b: Row, card: Row): Promise<CardData> {
       for (const exId of (b.exam_ids ?? []) as (string | number)[]) {
         const [c] = await sql`select c.*, x.name exam_name, x.exam_date, x.grading_scale_id from exam_candidate c join exam x on x.id = c.exam_id where c.exam_id = ${exId} and c.person_id = ${pid}`;
         if (!c) { const [x] = await sql`select name, exam_date from exam where id = ${exId}`; exams.push({ exam: x?.name ?? 'Exam', date: x?.exam_date ? fmtDate(x.exam_date) : '', sat: false }); continue; }
-        if (c.published_flag !== 'Y') { exams.push({ exam: c.exam_name, date: fmtDate(c.exam_date), sat: true, published: false }); continue; }
+        // only results released to students & parents (Exam › Visibility) go on a progress card
+        if (c.published_flag !== 'Y' || !(await visibility([String(c.id)])).get(String(c.id))?.result.visible) { exams.push({ exam: c.exam_name, date: fmtDate(c.exam_date), sat: true, published: false }); continue; }
         const subs = await sql`select es.id, es.max_marks, es.optional_flag, (select name from subject_f f where f.id = es.subject_id order by effective_start_date desc limit 1) subject, m.marks, m.absent_flag, m.pass_flag, m.grade_rating
           from exam_subject es left join exam_mark m on m.exam_subject_id = es.id and m.candidate_id = ${c.id}
           where es.exam_id = ${exId} and (es.grade_id is null or es.grade_id = ${c.current_grade_id})
