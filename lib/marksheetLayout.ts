@@ -6,7 +6,10 @@
  */
 
 export type Align = 'left' | 'center' | 'right';
-export type TableCol = { key: string; x: number; w: number; align: Align };
+/** Text longer than its box: shrink the letters to fit one line, wrap onto two lines (shrinking if still too long), cut it off, or let it run past the box. */
+export type Fit = 'shrink' | 'wrap' | 'cut' | 'none';
+export const FITS: [Fit, string][] = [['shrink', 'Shrink to fit'], ['wrap', 'Wrap to 2 lines'], ['cut', 'Cut off'], ['none', 'Run past the box']];
+export type TableCol = { key: string; x: number; w: number; align: Align; fit?: Fit };
 export type Element = {
   id: string;
   kind: 'field' | 'text' | 'photo' | 'table';
@@ -19,6 +22,7 @@ export type Element = {
   upper?: boolean;
   align?: Align;
   color?: string;
+  fit?: Fit;             // field / text: long text (default: run past the box)
   rowH?: number;         // table: row height, % of page height
   cols?: TableCol[];     // table columns: x / w are % of the table width
 };
@@ -145,6 +149,7 @@ export function defaultLayout(): Element[] {
   ];
 }
 
+const isFit = (v: unknown): v is Fit => FITS.some(([k]) => k === v);
 const num = (v: unknown, lo: number, hi: number, d: number) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x * 100) / 100)) : d; };
 const align = (v: unknown): Align => (v === 'center' || v === 'right' ? v : 'left');
 
@@ -160,11 +165,11 @@ export function sanitize(raw: unknown, extraKeys: string[] = []): Element[] {
     if (r.kind === 'field') { if (!keys.has(r.key)) continue; e.key = r.key; if (r.text) e.text = String(r.text).slice(0, 60); }
     if (r.kind === 'text') e.text = String(r.text ?? '').slice(0, 500);
     if (r.kind === 'photo' || r.kind === 'table') e.h = num(r.h, 1, 100, 10);
-    if (r.kind !== 'photo') { if (validFont(r.font)) e.font = r.font; e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
+    if (r.kind !== 'photo') { if (validFont(r.font)) e.font = r.font; if (r.kind !== 'table' && isFit(r.fit) && r.fit !== 'none') e.fit = r.fit; e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
     if (r.kind === 'table') {
       e.rowH = num(r.rowH, 0.5, 20, 3);
       e.cols = (Array.isArray(r.cols) ? r.cols : []).filter((c: any) => c && colKeys.has(c.key)).slice(0, 10)
-        .map((c: any) => ({ key: c.key, x: num(c.x, 0, 100, 0), w: num(c.w, 1, 100, 10), align: align(c.align) }));
+        .map((c: any) => ({ key: c.key, x: num(c.x, 0, 100, 0), w: num(c.w, 1, 100, 10), align: align(c.align), ...(isFit(c.fit) ? { fit: c.fit } : {}) }));
     }
     out.push(e);
   }

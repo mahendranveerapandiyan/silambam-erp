@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { FIELDS, TABLE_COLS, SAMPLE, newId, type Element, type TableCol, type Align, type MarksheetData, type FontOpt } from '@/lib/marksheetLayout';
+import { FIELDS, FITS, TABLE_COLS, SAMPLE, newId, type Element, type TableCol, type Align, type MarksheetData, type FontOpt, type Fit } from '@/lib/marksheetLayout';
 import { ElementBody, FontLoader, boxStyle, pageWidthPt } from './MarksheetPage';
+import { FitText } from './FitText';
 
 /*
  * Drag the student's details, the photo and the subject table onto the uploaded design.
@@ -107,6 +108,7 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], 
                 style={{ position: 'absolute', right: -5, bottom: -5, width: 10, height: 10, background: '#2563eb', borderRadius: 2, cursor: 'nwse-resize' }} />}
             </div>
           ))}
+          <FitText deps={`${JSON.stringify(els)}|${def}|${sample}`} />
         </div>
         <p className="mt-1 text-xs text-slate-500">Drag a box to move it, its blue corner to resize. Arrow keys nudge the selected box (Shift for bigger steps); Delete removes it.</p>
       </div>
@@ -149,18 +151,23 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], 
                 <label className="flex items-center gap-1"><input type="checkbox" checked={!!cur.upper} onChange={(e) => set(cur.id, { upper: e.target.checked })} /> CAPITALS</label>
                 {cur.kind !== 'table' && <select className="input !w-auto !py-1" value={cur.align ?? 'left'} onChange={(e) => set(cur.id, { align: e.target.value as Align })}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>}
               </div>
+              {cur.kind !== 'table' && <label className="block">Long text
+                <select className="input !py-1" value={cur.fit ?? 'none'} onChange={(e) => set(cur.id, { fit: e.target.value === 'none' ? undefined : e.target.value as Fit })} data-el-fit>
+                  {FITS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
             </>}
             {cur.kind === 'table' && <>
               <label className="block">Row height (% of page height)<N v={cur.rowH} on={(n) => set(cur.id, { rowH: n })} min={0.5} max={20} /></label>
               <p className="text-xs text-slate-500">Fits {tableRows(cur)} subject row(s). One row per subject the student took, in the exam&apos;s order.</p>
-              <div className="font-medium">Columns <span className="font-normal text-slate-500">(left / width in % of the table)</span></div>
+              <div className="font-medium">Columns <span className="font-normal text-slate-500">(left / width in % of the table; long text is shrunk to fit unless you choose otherwise)</span></div>
               {(cur.cols ?? []).map((c, i) => (
-                <div key={i} className="grid grid-cols-[1fr_56px_56px_64px_16px] items-center gap-1">
+                <div key={i} className="grid grid-cols-[1fr_56px_56px_64px_16px] items-center gap-1 border-b border-slate-100 pb-1" data-col>
                   <select className="input !px-1 !py-1" value={c.key} onChange={(e) => setCol(i, { key: e.target.value })}>{TABLE_COLS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>
                   <N v={c.x} on={(n) => setCol(i, { x: n })} />
                   <N v={c.w} on={(n) => setCol(i, { w: n })} min={1} />
                   <select className="input !px-1 !py-1" value={c.align} onChange={(e) => setCol(i, { align: e.target.value as Align })}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
                   <button type="button" className="text-red-600" title="Remove column" onClick={() => set(cur.id, { cols: (cur.cols ?? []).filter((_, j) => j !== i) })}>×</button>
+                  <select className="input col-span-4 !px-1 !py-0.5 text-xs" value={c.fit ?? 'shrink'} onChange={(e) => setCol(i, { fit: e.target.value as Fit })} title="When the text is longer than the column">
+                    {FITS.map(([k, l]) => <option key={k} value={k}>Long text: {l}</option>)}</select>
                 </div>
               ))}
               <button type="button" className="btn !py-1" onClick={() => set(cur.id, { cols: [...(cur.cols ?? []), { key: 'marks', x: 0, w: 15, align: 'center' }] })}>+ Column</button>

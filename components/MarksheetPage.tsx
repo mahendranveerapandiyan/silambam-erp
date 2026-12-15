@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { fontFamily, fontCss, usedFonts, type Element, type MarksheetData, type FontOpt } from '@/lib/marksheetLayout';
+import { fontFamily, fontCss, usedFonts, type Element, type MarksheetData, type FontOpt, type Fit, type Align } from '@/lib/marksheetLayout';
+import { FitText } from './FitText';
 
 /*
  * One marksheet page: the uploaded design as the background and the layout's values on it.
@@ -35,8 +36,8 @@ export function ElementBody({ e, data, widthPt, editing, f }: { e: Element; data
           <div key={i} style={{ position: 'absolute', left: 0, right: 0, top: `${((i * (e.rowH ?? 3)) / h) * 100}%`, height: `${((e.rowH ?? 3) / h) * 100}%` }}>
             {(e.cols ?? []).map((c) => (
               <div key={c.key} style={{ position: 'absolute', top: 0, bottom: 0, left: `${c.x}%`, width: `${c.w}%`, display: 'flex', alignItems: 'center',
-                justifyContent: c.align === 'center' ? 'center' : c.align === 'right' ? 'flex-end' : 'flex-start', textAlign: c.align, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                {r[c.key] ?? ''}
+                justifyContent: c.align === 'center' ? 'center' : c.align === 'right' ? 'flex-end' : 'flex-start' }}>
+                <Fitted text={r[c.key] ?? ''} fit={c.fit ?? 'shrink'} align={c.align} />
               </div>
             ))}
           </div>
@@ -45,7 +46,22 @@ export function ElementBody({ e, data, widthPt, editing, f }: { e: Element; data
     );
   }
   const v = e.kind === 'text' ? (e.text ?? '') : `${e.text ?? ''}${data.values[e.key ?? ''] ?? ''}`;
+  if (e.fit && e.fit !== 'none') return <div style={textStyle(e, widthPt, f)}><Fitted text={v} fit={e.fit} align={e.align ?? 'left'} multi={e.kind === 'text'} /></div>;
   return <div style={{ ...textStyle(e, widthPt, f), whiteSpace: e.kind === 'text' ? 'pre-wrap' : 'nowrap' }}>{v}</div>;
+}
+
+/**
+ * Text kept inside its box. "shrink" and "wrap" are measured in the browser (FitText) and the
+ * letters made smaller only as far as needed; "cut" hides what does not fit.
+ */
+function Fitted({ text, fit, align, multi }: { text: string; fit: Fit; align: Align; multi?: boolean }) {
+  const one = fit !== 'wrap' && !multi;
+  return (
+    <span data-fit={fit === 'shrink' || fit === 'wrap' ? fit : undefined} style={{
+      display: 'block', width: '100%', textAlign: align, overflow: fit === 'none' ? 'visible' : 'hidden',
+      whiteSpace: one ? 'nowrap' : multi ? 'pre-wrap' : 'normal', lineHeight: one ? undefined : 1.05, ...(fit === 'wrap' ? { overflowWrap: 'anywhere' } : {}),
+    } as CSSProperties}>{text}</span>
+  );
 }
 
 export const boxStyle = (e: Element): CSSProperties => ({
@@ -66,6 +82,7 @@ export function MarksheetPage({ bgUrl, bgW, bgH, elements, data, background = tr
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {background && bgUrl && <img src={bgUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
       {elements.map((e) => <div key={e.id} style={boxStyle(e)}><ElementBody e={e} data={data} widthPt={widthPt} f={f} /></div>)}
+      <FitText />
     </div>
   );
 }
