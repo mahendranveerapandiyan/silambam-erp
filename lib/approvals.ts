@@ -1,4 +1,5 @@
 import 'server-only';
+import { kickPush } from './push';
 import { sql, type Tx, type Row } from './db';
 import type { SessionUser } from './auth';
 import { managerOf } from './people';
@@ -136,7 +137,7 @@ async function advance(tx: Tx, req: Row, actor: string) {
     // the bell: approvers are told a request waits for them
     for (const a of approvers)
       await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-        values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`;
+        values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`; kickPush();
     return 'PENDING' as const;
   }
   // a process that always needs approval is never approved by skipping everyone: an Administrator decides
@@ -151,7 +152,7 @@ async function advance(tx: Tx, req: Row, actor: string) {
         for (const a of admins) {
           await tx`insert into approval_task (request_id, step_no, step_label, approver_user_id, approval_mode) values (${req.id}, ${stepNo}, 'Administrator (no approver found in the rule)', ${a}, 'ANY')`;
           await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-            values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`;
+            values (${req.enterprise_id}, ${a}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${req.summary ?? null}, '/approvals', ${req.requested_by ?? null})`; kickPush();
         }
         await history(tx, req.id, `Step ${stepNo}: nobody to approve in the rule – sent to the Administrators`, 'SYSTEM');
         return 'PENDING' as const;
@@ -171,7 +172,7 @@ async function complete(tx: Tx, req: Row, actor: string, note = 'Approved – tr
   await history(tx, req.id, note, actor, r.message ?? null);
   if (req.requested_by_user_id && actor !== 'SYSTEM')
     await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Approved: ${req.title}`}, ${r.message ?? null}, ${`/approvals/requests/${req.id}`}, ${actor})`;
+      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Approved: ${req.title}`}, ${r.message ?? null}, ${`/approvals/requests/${req.id}`}, ${actor})`; kickPush();
 }
 
 /**
@@ -239,7 +240,7 @@ async function rejectRequest(tx: Tx, req: Row, actor: string, comments: string |
   await history(tx, req.id, 'Rejected', actor, comments);
   if (req.requested_by_user_id)
     await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Rejected: ${req.title}`}, ${comments}, ${`/approvals/requests/${req.id}`}, ${actor})`;
+      values (${req.enterprise_id}, ${req.requested_by_user_id}, 'APPROVAL', ${`Rejected: ${req.title}`}, ${comments}, ${`/approvals/requests/${req.id}`}, ${actor})`; kickPush();
   return 'REJECTED' as const;
 }
 
@@ -288,7 +289,7 @@ export async function reassignTask(u: SessionUser, taskId: string, toUserId: str
     await tx`insert into approval_task (request_id, step_no, step_label, approver_user_id, approval_mode) values (${req.id}, ${t.step_no}, ${t.step_label}, ${toUserId}, ${t.approval_mode})`;
     await history(tx, req.id, `Reassigned (step ${t.step_no}) from ${from?.display_name ?? '?'} to ${to.display_name}`, u.username, comments);
     await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-      values (${req.enterprise_id}, ${toUserId}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${`Reassigned to you by ${u.displayName}${comments ? ` – ${comments}` : ''}`}, '/approvals', ${u.displayName})`;
+      values (${req.enterprise_id}, ${toUserId}, 'APPROVAL', ${`Approval needed: ${req.title}`}, ${`Reassigned to you by ${u.displayName}${comments ? ` – ${comments}` : ''}`}, '/approvals', ${u.displayName})`; kickPush();
     return 'PENDING';
   });
 }

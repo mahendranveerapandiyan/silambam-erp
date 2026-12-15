@@ -1,4 +1,5 @@
 import 'server-only';
+import { kickPush } from './push';
 import { sql, type Tx } from './db';
 import type { SessionUser } from './auth';
 import { matchRule, type Facts } from './approvals';
@@ -13,6 +14,7 @@ export async function notify(tx: Tx | typeof sql, enterpriseId: string, userIds:
   for (const id of ids)
     await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
       values (${enterpriseId}, ${id}, ${n.category ?? 'FYI'}, ${n.title}, ${n.body ?? null}, ${n.link ?? null}, ${n.actor ?? null})`;
+  if (ids.length) kickPush(); // also to phones / browsers with notifications turned on
   return ids.length;
 }
 

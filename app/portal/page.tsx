@@ -1,5 +1,6 @@
 import { EVENTS_ENABLED } from '@/lib/features';
 import Link from 'next/link';
+import { PushToggle } from '@/components/PushToggle';
 import { visibility } from '@/lib/examRelease';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -44,6 +45,7 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
   return (
     <div className="space-y-4">
       <Flash sp={sp} />
+      <PushToggle compact />
       {kids.length > 1 && <div className="flex flex-wrap gap-2">{kids.map((k) => <Link key={k.id} href={`/portal?s=${k.id}`} className={`btn ${k.id === id ? 'btn-primary' : ''}`}>{k.p?.full_name}</Link>)}</div>}
       <div className="card flex flex-wrap items-center gap-4">
         {sel.p?.has_photo ? <img src={`/api/photo/${id}`} alt="" className="h-24 w-20 rounded object-cover" /> : <div className="h-24 w-20 rounded bg-black/10" />}
