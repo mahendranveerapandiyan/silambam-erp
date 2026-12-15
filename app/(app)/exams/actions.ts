@@ -4,7 +4,7 @@ import { sql, type Tx } from '@/lib/db';
 import { requireUser, requirePriv, can, canAny, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj, addDays, todayISO } from '@/lib/util';
 import { eligibleStudents, examFeeFor } from '@/lib/exams';
-import { examSubjects, partSections, partMark, subjectScore, recomputeCandidate, evaluatorGrades, gradingBands, ratingFor, applyGrades } from '@/lib/examSetup';
+import { examSubjects, partSections, partMark, subjectScore, recomputeCandidate, refreshResults, evaluatorGrades, gradingBands, ratingFor, applyGrades } from '@/lib/examSetup';
 import { addDemand, cancelDemandIfUnpaid } from '@/lib/fees';
 import { dtChange, dtDeleteLatest } from '@/lib/dt';
 import { actionByType } from '@/lib/people';
@@ -193,6 +193,10 @@ export async function publishResults(examId: string, fd: FormData) {
     const toAy = exam.promotion_ay_id ?? null;
     let promoted = 0, reinstated = 0, published = 0, pubIds: string[] = [];
     await sql.begin(async (tx) => {
+      // results are re-checked against the exam's current pass rules first, so only real passes are promoted
+      await refreshResults(tx as unknown as typeof sql, exam);
+      const [pend] = await tx`select count(*)::int n from exam_candidate where exam_id = ${examId} and published_flag = 'N' and result_code = 'PENDING'`;
+      if (pend.n && exam.outcome_code === 'PROMOTE' && o.promote === 'Y') throw new Error(`${pend.n} student(s) still have marks missing (result Pending) – enter all marks before publishing with promotion.`);
       if (exam.outcome_code === 'PROMOTE' && o.promote === 'Y' && exam.exam_scope !== 'CLASS') {
         const action = await actionByType(u.enterpriseId, 'STUDENT', 'PROMOTION', date);
         if (!action) throw new Error('No Promotion action is configured for students');

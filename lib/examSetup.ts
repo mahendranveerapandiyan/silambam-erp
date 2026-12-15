@@ -135,6 +135,36 @@ export async function candidateSubjects(examId: string, candidate: { id: string 
   return all.filter((x) => x.optional_flag !== 'Y' || chosen.has(String(x.id)));
 }
 
+/**
+ * Re-check the unpublished results of an exam against its current pass rules: each subject's pass
+ * (its pass mark and its parts' pass marks, which may have been changed after the marks were entered)
+ * and then each student's total, % and result. Run before publishing so promotion uses up-to-date results.
+ */
+export async function refreshResults(tx: typeof sql, exam: Row) {
+  const cands = await tx`select id, current_grade_id from exam_candidate where exam_id = ${exam.id} and published_flag = 'N'`;
+  if (!cands.length) return;
+  const subjects = await examSubjects(String(exam.id));
+  const byId = new Map(subjects.map((s) => [String(s.id), s]));
+  const ids = cands.map((c) => String(c.id));
+  const marks = await tx`select candidate_id, exam_subject_id, marks, absent_flag, pass_flag from exam_mark where candidate_id in ${tx(ids)}`;
+  const units = await tx`select candidate_id, exam_subject_id, component_id, marks from exam_unit_mark where candidate_id in ${tx(ids)}`;
+  for (const m of marks) {
+    const es = byId.get(String(m.exam_subject_id));
+    if (!es) continue;
+    let pass: boolean | null = null;
+    if (m.absent_flag === 'Y') pass = false;
+    else if (m.marks !== null) {
+      const parts = es.combined_flag === 'Y'
+        ? es.parts.map((p) => units.find((u) => String(u.candidate_id) === String(m.candidate_id) && String(u.exam_subject_id) === String(es.id) && String(u.component_id) === p.id))
+        : [];
+      pass = Number(m.marks) >= Number(es.pass_marks) && es.parts.every((p, i) => es.combined_flag !== 'Y' || (parts[i]?.marks != null && Number(parts[i]!.marks) >= p.pass));
+    }
+    const flag = pass === null ? null : pass ? 'Y' : 'N';
+    if (flag !== m.pass_flag) await tx`update exam_mark set pass_flag = ${flag} where candidate_id = ${m.candidate_id} and exam_subject_id = ${m.exam_subject_id}`;
+  }
+  for (const c of cands) await recomputeCandidate(tx, exam, String(c.id));
+}
+
 /** Recompute a candidate's total, % and result from the subject marks of their grade. */
 export async function recomputeCandidate(tx: typeof sql, exam: Row, candidateId: string) {
   const [c] = await tx`select * from exam_candidate where id = ${candidateId}`;

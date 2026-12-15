@@ -4,7 +4,7 @@ import { requirePriv, type SessionUser } from '@/lib/auth';
 import { assertManageExam, inchargeClasses, isExamAdmin } from '@/lib/examAccess';
 import { act, backOf, formObj } from '@/lib/util';
 import { cancelDemandIfUnpaid } from '@/lib/fees';
-import { marksEntered, templateSections, templateMismatch, examSubjects as subjectsOf, examGrades, examSubjects, applyGrades } from '@/lib/examSetup';
+import { marksEntered, templateSections, templateMismatch, examSubjects as subjectsOf, examGrades, examSubjects, applyGrades, refreshResults } from '@/lib/examSetup';
 
 const num = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? null : Number(v));
 const stepUrl = (id: string, step: number, extra = '') => `/exams/${id}/setup?step=${step}${extra}`;
@@ -25,6 +25,8 @@ async function noMarks(e: Row, what: string) {
 }
 
 /** Stop 1 – Exam Details (a new exam starts as a Draft). */
+const loadExamRow = async (id: string) => (await sql`select * from exam where id = ${id}`)[0];
+
 export async function saveExamDetails(id: string | null, fd: FormData) {
   const u = await requirePriv(['CD_EXAM_SETUP_PRV', 'CD_CLASS_ASSESSMENT_PRV'], 'WRITE');
   await act(backOf(fd, '/exams/new'), async () => {
@@ -182,6 +184,7 @@ export async function saveExamSubject(id: string, esId: string | null, fd: FormD
       if (combined && parts.some((p) => !keep.has(String(p.subject_id)))) await tx`update exam_subject set evaluation_chosen_flag = 'N' where id = ${sid}`;
       if (combined) await tx`update exam_subject set evaluation_template_id = null where id = ${sid}`;
     });
+    await refreshResults(sql, await loadExamRow(id)); // pass marks may have changed after marks were entered
     const [s] = await sql`select name from subject_f where id = ${o.subject_id} order by effective_start_date desc limit 1`;
     return { to: stepUrl(id, 4, `&grade=${o.grade_id}`), msg: `${s?.name ?? 'The subject'} has been ${esId ? 'updated' : 'added'}${combined ? ` as a combination of ${parts.length} subjects` : ''}.` };
   });
@@ -364,6 +367,7 @@ export async function saveExamOutcome(id: string, fd: FormData) {
       await tx`update exam set outcome_code = ${outcome}, pass_percentage = ${pp}, promotion_date = ${pd}, promotion_ay_id = ${pay} where id = ${id}`;
       for (const g of grades) await tx`update exam_grade set target_grade_id = ${outcome === 'PROMOTE' ? o[`target_${g.grade_id}`] : null} where exam_id = ${id} and grade_id = ${g.grade_id}`;
     });
+    await refreshResults(sql, await loadExamRow(id)); // the pass percentage may have changed after marks were entered
     await reached(id, 7, u.username);
     return after(fd, id, 7, outcome === 'PROMOTE' ? `Students who pass ${e.name} will be promoted to the next grade, effective ${pd}, into ${payName}.` : `${e.name} results will be recorded on the student profile only.`);
   });
