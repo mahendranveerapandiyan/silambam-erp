@@ -45,7 +45,7 @@ export default async function StudentExamResult({ params }: { params: Promise<{ 
         <div className="card"><div className="label">Total Marks</div><div className="text-2xl font-semibold">{maxTotal}</div></div>
         <div className="card"><div className="label">Obtained Marks</div><div className="text-2xl font-semibold">{c.total_marks ?? '—'}</div>{c.percentage !== null && <div className="text-xs text-slate-500">{c.percentage}%</div>}</div>
         <div className="card"><div className="label">Grade Rating</div><div className="text-2xl font-semibold">{c.grade_rating ?? '—'}</div>{c.grading_name && <div className="text-xs text-slate-500">{c.grading_name}</div>}</div>
-        <div className="card"><div className="label">Result</div><div className="mt-1">{result}</div>{c.promoted_flag === 'Y' && <div className="mt-1"><Badge color="purple">Promoted{c.promoted_to ? ` to ${c.promoted_to}` : ''}</Badge></div>}</div>
+        <div className="card"><div className="label">Result</div><div className="mt-1">{result}</div>{c.promoted_flag === 'Y' && <div className="mt-1"><Badge color="purple">Promoted{c.promoted_to ? ` to ${c.promoted_to}` : ''}</Badge></div>}{c.reinstated_flag === 'Y' && <div className="mt-1"><Badge color="amber">Same grade, next academic year</Badge></div>}</div>
         <div className="card"><div className="label">Published</div><div className="mt-1">{published ? <Badge color="green">Published</Badge> : <Badge color="gray">Not yet</Badge>}</div></div>
       </div>
       {!published && <div className="card mb-4 border-amber-300 bg-amber-50 text-sm">These results are not published yet – they may still change.</div>}

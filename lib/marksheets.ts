@@ -106,8 +106,8 @@ export async function marksheetData(exam: Row, candidateIds: string[], serials: 
       (select name from section_f f where f.id = ex.section_id order by (${exam.exam_date}::date between f.effective_start_date and f.effective_end_date) desc, f.effective_start_date desc limit 1) section_name,
       (select name from business_unit_f f where f.id = ex.business_unit_id order by f.effective_start_date desc limit 1) bu_name,
       (select name from branch_f f where f.id = ex.branch_id order by f.effective_start_date desc limit 1) branch_name,
-      (select name from student_grade_f g where g.id = c.current_grade_id order by effective_start_date desc limit 1) grade_name,
-      (select name from student_grade_f g where g.id = coalesce(c.promoted_to_grade_id, eg.target_grade_id, ${exam.target_grade_id}) order by effective_start_date desc limit 1) target_name,
+      (select name from student_grade_f g where g.id = coalesce(c.promoted_from_grade_id, c.current_grade_id) order by effective_start_date desc limit 1) grade_name,
+      (select name from student_grade_f g where g.id = c.promoted_to_grade_id order by effective_start_date desc limit 1) target_name,
       exists (select 1 from person_photo ph where ph.person_id = c.person_id) has_photo
     from exam_candidate c join assignment a on a.id = c.assignment_id join person p on p.id = c.person_id
     left join exam_grade eg on eg.exam_id = c.exam_id and eg.grade_id = c.current_grade_id
@@ -145,7 +145,7 @@ export async function marksheetData(exam: Row, candidateIds: string[], serials: 
     const con = (rel: string) => (contacts.find((k) => String(k.person_id) === String(c.person_id) && k.relationship_code === rel)?.name as string) ?? '';
     const values: Record<string, string> = {
       serial_no: serials.get(cid) ?? '', candidate_name: c.full_name ?? '', registration_no: c.assignment_number ?? '', person_number: c.person_number ?? '',
-      level: c.grade_name ?? '', level_achieved: c.target_name ?? c.grade_name ?? '', year_of_passing: String(d.getFullYear()),
+      level: c.grade_name ?? '', level_achieved: c.target_name ?? '', year_of_passing: String(d.getFullYear()),
       month_year: d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }), exam_name: exam.name ?? '', exam_date: fmtDate(examDate),
       exam_type: meanings.get(`EXAM_TYPE|${exam.exam_type_code}`) ?? exam.exam_type_code ?? '', academic_year: ay?.name ?? '',
       class: c.class_name ?? '', section: c.section_name ?? '', branch: c.branch_name ?? '', business_unit: c.bu_name ?? '',

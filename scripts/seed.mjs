@@ -41,7 +41,7 @@ const LOOKUPS = {
     ['RESIGNATION', 'Resignation', 'STAFF', 'TERMINATION'], ['FEES_DUE', 'Fees Due', 'STUDENT', 'SUSPENSION'], ['DISCIPLINARY', 'Disciplinary', null, 'SUSPENSION'],
     ['BETTER_OPPORTUNITY', 'Better Opportunity', 'STAFF', 'TERMINATION'], ['HIGHER_STUDIES', 'Higher Studies', 'STAFF', 'TERMINATION'], ['POOR_PERFORMANCE', 'Poor Performance', 'STAFF', 'TERMINATION'],
     ['MISCONDUCT', 'Misconduct', 'STAFF', 'TERMINATION'], ['END_OF_CONTRACT', 'End of Contract', 'STAFF', 'TERMINATION'], ['PROBATION_NOT_CLEARED', 'Probation not cleared', 'STAFF', 'TERMINATION'],
-    ['REJOINED', 'Rejoined', null, 'REHIRE'], ['RETURN', 'Returned', null, 'REINSTATE'], ['OTHER', 'Other']]],
+    ['REJOINED', 'Rejoined', null, 'REHIRE'], ['RETURN', 'Returned', null, 'REINSTATE'], ['GRADE_EXAM_NOT_PASSED', 'Grade Exam Not Passed (same grade, next year)', 'STUDENT', 'REINSTATE'], ['OTHER', 'Other']]],
   SYSTEM_ASSIGNMENT_STATUS: ['System Assignment Status', 'SYSTEM', 'SYSTEM', null, [['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended'], ['INACTIVE', 'Inactive']]],
   EMPLOYMENT_TYPE: ['Employment Type', 'WORKFORCE', 'EXTENSIBLE', null, [['FULL_TIME', 'Full Time'], ['PART_TIME', 'Part Time'], ['CONTRACT', 'Contract'], ['VOLUNTEER', 'Volunteer']]],
   EMPLOYMENT_CATEGORY: ['Employment Category', 'WORKFORCE', 'EXTENSIBLE', null, [['PERMANENT', 'Permanent'], ['PROBATION', 'Probation'], ['TEMPORARY', 'Temporary'], ['VISITING', 'Visiting Master']]],

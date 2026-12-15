@@ -191,7 +191,7 @@ export async function publishResults(examId: string, fd: FormData) {
     const o = formObj(fd);
     const date = exam.promotion_date ?? o.promotion_date ?? todayISO();
     const toAy = exam.promotion_ay_id ?? null;
-    let promoted = 0, published = 0, pubIds: string[] = [];
+    let promoted = 0, reinstated = 0, published = 0, pubIds: string[] = [];
     await sql.begin(async (tx) => {
       if (exam.outcome_code === 'PROMOTE' && o.promote === 'Y' && exam.exam_scope !== 'CLASS') {
         const action = await actionByType(u.enterpriseId, 'STUDENT', 'PROMOTION', date);
@@ -211,6 +211,29 @@ export async function publishResults(examId: string, fd: FormData) {
           promoted++;
         }
       }
+      // Not passed (failed or absent) in an exam that moves into a new academic year: the student continues
+      // in the same grade in that year – a Reinstate on the assignment, reversed by a rollback.
+      if (exam.outcome_code === 'PROMOTE' && toAy && o.reinstate === 'Y' && exam.exam_scope !== 'CLASS') {
+        const notPassed = await tx`select c.*, af.academic_year_id cur_ay from exam_candidate c
+          left join assignment_f af on af.id = c.assignment_id and ${date}::date between af.effective_start_date and af.effective_end_date
+          where c.exam_id = ${examId} and c.result_code in ('FAIL', 'ABSENT') and c.reinstated_flag = 'N' and c.published_flag = 'N'`;
+        const todo = notPassed.filter((c) => c.cur_ay && String(c.cur_ay) !== String(toAy));
+        if (todo.length) {
+          const action = await actionByType(u.enterpriseId, 'STUDENT', 'REINSTATE', date);
+          if (!action) throw new Error('No Reinstate action is configured for students (Setup › Actions) – add one, or untick “move students who did not pass”.');
+          const [reason] = await tx`select 1 from lookup_value where lookup_type = 'ACTION_REASON' and lookup_code = 'GRADE_EXAM_NOT_PASSED' and enabled_flag = 'Y'`;
+          const [ayn] = await tx`select name from academic_year where id = ${toAy}`;
+          for (const c of todo) {
+            await dtChange(tx, 'assignment', c.assignment_id, date, 'UPDATE', {
+              academic_year_id: toAy, action_id: action.id, action_reason_code: reason ? 'GRADE_EXAM_NOT_PASSED' : null,
+              comments: `Did not pass ${exam.name} – continues in the same grade in ${ayn?.name ?? 'the new academic year'}`,
+              ...(action.assignment_status_id ? { assignment_status_id: action.assignment_status_id } : {}),
+            }, u.username);
+            await tx`update exam_candidate set reinstated_flag = 'Y', reinstated_on = ${date}, reinstated_from_ay_id = ${c.cur_ay}, reinstated_to_ay_id = ${toAy} where id = ${c.id}`;
+            reinstated++;
+          }
+        }
+      }
       await applyGrades(tx as unknown as typeof sql, examId);
       const pub = await tx`update exam_candidate set published_flag = 'Y' where exam_id = ${examId} and published_flag = 'N' returning id`;
       if (!pub.length) throw new Error('All results of this exam are already published');
@@ -219,7 +242,7 @@ export async function publishResults(examId: string, fd: FormData) {
     });
     await examPublished(u, exam as { id: string; name: string }, pubIds);
     const [ayn] = toAy ? await sql`select name from academic_year where id = ${toAy}` : [];
-    return { msg: `${exam.name} results of ${published} student(s) have been published${promoted ? ` · ${promoted} student(s) promoted effective ${date}${ayn ? ` into ${ayn.name}` : ''}` : ' and recorded on the student profiles'}.` };
+    return { msg: `${exam.name} results of ${published} student(s) have been published${promoted ? ` · ${promoted} student(s) promoted effective ${date}${ayn ? ` into ${ayn.name}` : ''}` : ' and recorded on the student profiles'}${reinstated ? ` · ${reinstated} student(s) who did not pass moved to ${ayn?.name ?? 'the new academic year'} in the same grade (Reinstate)` : ''}.` };
   });
 }
 
@@ -240,6 +263,17 @@ async function rollBack(tx: Tx, exam: Record<string, any>, cands: Record<string,
       if (prev) await dtDeleteLatest(tx, 'assignment', c.assignment_id);
       else await dtChange(tx, 'assignment', c.assignment_id, c.promoted_on, 'CORRECT', { student_grade_id: c.promoted_from_grade_id, ...(c.promoted_from_ay_id ? { academic_year_id: c.promoted_from_ay_id } : {}), comments: `Promotion by ${exam.name} rolled back` }, by);
       await tx`update exam_candidate set promoted_flag = 'N', promoted_on = null, promoted_from_grade_id = null, promoted_to_grade_id = null, promoted_from_ay_id = null where id = ${c.id}`;
+    }
+    if (c.reinstated_flag === 'Y') {
+      const who = `${c.full_name ?? 'A student'}${c.assignment_number ? ` (${c.assignment_number})` : ''}`;
+      const [later] = await tx`select min(effective_start_date) d from assignment_f where id = ${c.assignment_id} and effective_start_date > ${c.reinstated_on}`;
+      if (later.d) throw new Error(`${who} has assignment changes from ${later.d}, after moving to the new academic year on ${c.reinstated_on} – undo those changes first.`);
+      const [v] = await tx`select * from assignment_f where id = ${c.assignment_id} and effective_start_date = ${c.reinstated_on}`;
+      if (!v || String(v.academic_year_id) !== String(c.reinstated_to_ay_id)) throw new Error(`${who}'s academic year was changed after the move – correct it on the assignment instead.`);
+      const [prev] = await tx`select 1 from assignment_f where id = ${c.assignment_id} and effective_end_date = ${addDays(c.reinstated_on, -1)}`;
+      if (prev) await dtDeleteLatest(tx, 'assignment', c.assignment_id);
+      else await dtChange(tx, 'assignment', c.assignment_id, c.reinstated_on, 'CORRECT', { academic_year_id: c.reinstated_from_ay_id, comments: `Move to the new academic year by ${exam.name} rolled back` }, by);
+      await tx`update exam_candidate set reinstated_flag = 'N', reinstated_on = null, reinstated_from_ay_id = null, reinstated_to_ay_id = null where id = ${c.id}`;
     }
     await tx`update exam_candidate set published_flag = 'N' where id = ${c.id}`;
     undone++;
@@ -274,8 +308,9 @@ export async function rollbackResults(examId: string, fd: FormData) {
     }
     if (!list.length) throw new Error('No published results match');
     const promoted = list.filter((c) => c.promoted_flag === 'Y').length;
+    const moved = list.filter((c) => c.reinstated_flag === 'Y').length;
     const n = await sql.begin((tx) => rollBack(tx, exam, list, u.username));
-    return { msg: `${exam.name}: results of ${n} student(s) have been rolled back${promoted ? ` and ${promoted} promotion(s) reversed` : ''}. Their marks can be changed again.` };
+    return { msg: `${exam.name}: results of ${n} student(s) have been rolled back${promoted ? ` and ${promoted} promotion(s) reversed` : ''}${moved ? `${promoted ? ',' : ' and'} ${moved} student(s) who did not pass moved back to their earlier academic year` : ''}. Their marks can be changed again.` };
   });
 }
 
@@ -288,7 +323,7 @@ export async function rollbackCandidate(examId: string, candidateId: string, fd:
     const list = (await candSql(examId)).filter((c) => String(c.id) === candidateId);
     if (!list.length) throw new Error('This result is not published');
     await sql.begin((tx) => rollBack(tx, exam, list, u.username));
-    return { msg: `${exam.name} result of ${list[0].full_name} has been rolled back${list[0].promoted_flag === 'Y' ? ' and the promotion reversed' : ''}.` };
+    return { msg: `${exam.name} result of ${list[0].full_name} has been rolled back${list[0].promoted_flag === 'Y' ? ' and the promotion reversed' : list[0].reinstated_flag === 'Y' ? ' and the move to the new academic year reversed' : ''}.` };
   });
 }
 

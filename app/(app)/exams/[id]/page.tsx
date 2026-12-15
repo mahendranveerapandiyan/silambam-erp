@@ -139,7 +139,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
               <td>{c.grade_name}</td>
               <td>{c.fee_amount ? <>{money(c.fee_amount)} <Badge color={STATUS_COLOR[c.fee_status]}>{L('FEE_PAYMENT_STATUS', c.fee_status)}</Badge></> : '—'}</td>
               <td>{c.total_marks}</td><td>{c.percentage}</td>
-              <td><Badge color={STATUS_COLOR[c.result_code]}>{L('EXAM_RESULT', c.result_code)}</Badge>{c.promoted_flag === 'Y' && <Badge color="purple">Promoted</Badge>}</td>
+              <td><Badge color={STATUS_COLOR[c.result_code]}>{L('EXAM_RESULT', c.result_code)}</Badge>{c.promoted_flag === 'Y' && <Badge color="purple">Promoted</Badge>}{c.reinstated_flag === 'Y' && <Badge color="amber">Same grade, next year</Badge>}</td>
               <td className="text-xs">{c.assigned_by}</td>
               <td>{removable(c) && <button className="btn btn-sm" formAction={removeCandidate.bind(null, id, c.id)} data-confirm="Remove this candidate? The unpaid exam fee is cancelled.">Remove</button>}</td>
             </tr>))}</tbody></table>
@@ -210,13 +210,13 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
                       <td>{c.full_name}<div className="text-xs text-gray-500">{c.assignment_number}</div></td><td className="text-xs">{c.section_name ?? '—'}</td>
                       {subs.map((s) => { const m = mk.get(`${c.id}_${s.id}`); if (s.optional_flag === 'Y' && !taken.has(`${c.id}_${s.id}`)) return <td key={s.id} className="text-xs text-slate-400">not taken</td>; return <td key={s.id} className={m?.pass_flag === 'N' ? 'font-semibold text-red-700' : ''}>{m?.absent_flag === 'Y' ? 'AB' : m?.marks ?? '—'}{m?.grade_rating && <span className="ml-1 text-xs text-sky-700">{m.grade_rating}</span>}</td>; })}
                       <td>{c.total_marks ?? '—'}</td><td>{c.percentage ?? '—'}</td>{exam.grading_scale_id && <td>{c.grade_rating ? <Badge color="purple">{c.grade_rating}</Badge> : '—'}</td>}
-                      <td><Badge color={STATUS_COLOR[c.result_code]}>{L('EXAM_RESULT', c.result_code)}</Badge>{c.promoted_flag === 'Y' && <Badge color="purple">Promoted</Badge>}</td>
+                      <td><Badge color={STATUS_COLOR[c.result_code]}>{L('EXAM_RESULT', c.result_code)}</Badge>{c.promoted_flag === 'Y' && <Badge color="purple">Promoted</Badge>}{c.reinstated_flag === 'Y' && <Badge color="amber">Same grade, next year</Badge>}</td>
                       <td>{c.published_flag === 'Y' ? <Badge color="green">Published</Badge> : <Badge color="gray">Not yet</Badge>}</td></tr>))}</tbody></table>
               </div>);
           })}
           {rollback && (
             <div className="card flex flex-wrap items-end gap-3 border-amber-300">
-              <div className="min-w-60 flex-1"><h2 className="h2 mb-1">Roll Back Results</h2><p className="muted">Hides the result again and unlocks the marks{exam.outcome_code === 'PROMOTE' ? '; promoted students go back to their earlier grade' : ''}. A single student can also be rolled back from their profile › Exams.</p></div>
+              <div className="min-w-60 flex-1"><h2 className="h2 mb-1">Roll Back Results</h2><p className="muted">Hides the result again and unlocks the marks{exam.outcome_code === 'PROMOTE' ? '; promoted students go back to their earlier grade and students moved to the new year in the same grade go back to the earlier year' : ''}. A single student can also be rolled back from their profile › Exams.</p></div>
               <label className="text-sm">Roll back for
                 <select name="scope" defaultValue="SELECTED" className="input">
                   <option value="ALL">All {published.length} published student(s)</option>
@@ -225,7 +225,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
                 </select><ShowFor select="scope" /></label>
               {sections.length > 0 && <label data-show-for-scope="SECTION" className="text-sm">Section
                 <select name="section_id" className="input">{sections.map(([sid, n]) => <option key={sid} value={sid}>{n}</option>)}</select></label>}
-              <ConfirmButton className="btn btn-danger" message={`Roll back the chosen published results of ${exam.name}?${exam.outcome_code === 'PROMOTE' ? ' Promotions made by this exam are reversed.' : ''}`}>Roll Back</ConfirmButton>
+              <ConfirmButton className="btn btn-danger" message={`Roll back the chosen published results of ${exam.name}?${exam.outcome_code === 'PROMOTE' ? ' Promotions and moves to the new academic year made by this exam are reversed.' : ''}`}>Roll Back</ConfirmButton>
             </div>)}
         </form>
         {!cands.length && <div className="card"><Empty>No candidates yet.</Empty></div>}
@@ -238,6 +238,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
               {exam.promotion_date
                 ? <span className="text-sm">effective <b>{fmtDate(exam.promotion_date)}</b> into <b>{exam.promotion_ay_name}</b> <span className="text-xs text-slate-500">(set in Exam Setup › Targeted Outcome)</span></span>
                 : <label className="text-sm">effective <input type="date" name="promotion_date" defaultValue={exam.exam_date > today ? exam.exam_date : today} className="input inline-block w-40" /></label>}
+              {exam.promotion_ay_id && exam.exam_scope !== 'CLASS' && <label className="flex basis-full items-center gap-1 text-sm"><input type="checkbox" name="reinstate" value="Y" defaultChecked /> Move students who did not pass (failed / absent) to <b>{exam.promotion_ay_name}</b> in the same grade (Reinstate)</label>}
             </> : <span className="text-sm">Outcome: results are recorded only – no promotion.</span>}
             <ConfirmButton className="btn btn-primary" message="Publish results?">Publish</ConfirmButton>
           </form>
