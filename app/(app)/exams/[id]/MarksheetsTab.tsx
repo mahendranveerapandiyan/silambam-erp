@@ -14,6 +14,7 @@ export async function MarksheetsTab({ u, exam, back }: { u: SessionUser; exam: R
   const ready = cands.filter((c) => c.published_flag === 'Y');
   const pending = cands.length - ready.length;
   const chosen = String(exam.marksheet_template_id ?? templates[0]?.id ?? '');
+  const sigOn = templates.some((t) => t.has_sig);
   if (!templates.length) return (
     <div className="card"><Empty>No marksheet templates yet. {managesTemplates(u)
       ? <>Upload your marksheet design under <Link href="/exams/marksheets" className="link">Exams › Marksheet Templates</Link>.</>
@@ -29,6 +30,9 @@ export async function MarksheetsTab({ u, exam, back }: { u: SessionUser; exam: R
         <label className="text-sm">Print
           <select name="background" defaultValue="Y" className="input"><option value="Y">With the design (plain paper)</option><option value="N">Text only (pre-printed marksheet paper)</option></select>
         </label>
+        {sigOn && <label className="text-sm">Digital signature
+          <select name="signatures" defaultValue="Y" className="input"><option value="Y">Yes – print it</option><option value="N">No – sign by hand</option></select>
+        </label>}
         <button className="btn btn-primary">Print selected marksheets</button>
         {managesTemplates(u) && <Link href="/exams/marksheets" className="btn">Templates</Link>}
       </div>

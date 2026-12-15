@@ -43,7 +43,7 @@ export async function cleanLayout(enterpriseId: string, raw: string | null) {
 }
 
 export async function templatesFor(enterpriseId: string) {
-  return sql`select id, name, default_flag, bg_width, bg_height from marksheet_template where enterprise_id = ${enterpriseId} and active_flag = 'Y' and bg_data is not null order by default_flag desc, name`;
+  return sql`select id, name, default_flag, bg_width, bg_height, exists (select 1 from jsonb_array_elements(elements) e where e->>'kind' = 'signature') has_sig from marksheet_template where enterprise_id = ${enterpriseId} and active_flag = 'Y' and bg_data is not null order by default_flag desc, name`;
 }
 
 /** Candidates of the exam this user may print for (published results only unless `all`). */
@@ -184,4 +184,39 @@ export async function fontFile(f: FormDataEntryValue | null) {
   const data = Buffer.from(await f.arrayBuffer());
   if (data.length < 12 || !t[2](data)) throw new Error('This file is not a valid font');
   return { mime: t[1], data, name: f.name.replace(/\.[^.]+$/, '') };
+}
+
+/**
+ * A signature for marksheets, drawn on screen or a photo of one on white paper: the paper is made
+ * transparent (so the marksheet design shows through), the empty margin trimmed, at most 900 px wide.
+ */
+export async function signatureImage(file: FormDataEntryValue | null, drawn: string | null) {
+  let buf: Buffer | null = null;
+  if (file && typeof file !== 'string' && file.size > 0) {
+    if (file.size > 25_000_000) throw new Error('The picture is larger than 25 MB');
+    if (!file.type.startsWith('image/')) throw new Error('Upload the signature as a PNG or JPG picture');
+    buf = Buffer.from(await file.arrayBuffer());
+  } else if (drawn?.startsWith('data:image/png;base64,')) buf = Buffer.from(drawn.slice(22), 'base64');
+  if (!buf) return null;
+  try {
+    const { data, info } = await sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' })
+      .resize(1800, 600, { fit: 'inside', withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const a = lum >= 225 ? 0 : lum <= 140 ? 255 : Math.round(((225 - lum) / 85) * 255);
+      data[i + 3] = a; if (a > 128) ink++;
+    }
+    if (ink < 30) throw new Error('empty');
+    const png = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+    const out = await sharp(png).trim({ threshold: 1 }).resize(900, 300, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer();
+    return { mime: 'image/png', data: out };
+  } catch (e) {
+    if (e instanceof Error && e.message === 'empty') throw new Error('No signature found – draw it in the box or upload a clearer picture');
+    throw new Error('The signature picture could not be read – please use a PNG or JPG.');
+  }
+}
+
+export async function signaturesFor(enterpriseId: string) {
+  return sql`select id, name, title, extract(epoch from last_update_date)::bigint v from marksheet_signature where enterprise_id = ${enterpriseId} order by name`;
 }

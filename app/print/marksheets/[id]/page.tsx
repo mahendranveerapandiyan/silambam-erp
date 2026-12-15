@@ -22,7 +22,9 @@ export default async function PrintMarksheets({ params, searchParams }: { params
   const serials = new Map(cands.filter((c) => c.serial_no).map((c) => [String(c.id), c.serial_no as string]));
   const data = await marksheetData(exam, ids, serials);
   const bg = sp.bg !== '0';
-  const q = (b: boolean) => `/print/marksheets/${id}?t=${t.id}&bg=${b ? 1 : 0}&c=${ids.join(',')}`;
+  const sg = sp.sg !== '0';
+  if (!sg) for (const d of data.values()) d.noSignatures = true;
+  const q = (b: boolean) => `/print/marksheets/${id}?t=${t.id}&bg=${b ? 1 : 0}${sg ? '' : '&sg=0'}&c=${ids.join(',')}`;
   return <PrintSheets t={t} fonts={await fontOptions(u.enterpriseId)} background={bg} back={`/exams/${id}?tab=marksheets`} toggleHref={q(!bg)} note={exam.name}
     pages={ids.filter((x) => data.has(x)).map((x) => ({ key: x, data: data.get(x)! }))} />;
 }

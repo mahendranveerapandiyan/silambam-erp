@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { fontFamily, fontCss, usedFonts, type Element, type MarksheetData, type FontOpt, type Fit, type Align } from '@/lib/marksheetLayout';
+import { fontFamily, fontCss, usedFonts, type Element, type MarksheetData, type FontOpt, type Fit, type Align, signatureUrl } from '@/lib/marksheetLayout';
 import { FitText } from './FitText';
 
 /*
@@ -27,6 +27,11 @@ export function ElementBody({ e, data, widthPt, editing, f }: { e: Element; data
       // eslint-disable-next-line @next/next/no-img-element
       ? <img src={data.photoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       : editing ? <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(100,116,139,.25)', fontSize: 11, color: '#334155' }}>Photo</div> : null;
+  }
+  if (e.kind === 'signature') {
+    if (data.noSignatures || !e.sig) return null;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={signatureUrl(e.sig)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />;
   }
   if (e.kind === 'table') {
     const h = e.h || 1;

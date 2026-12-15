@@ -12,7 +12,8 @@ export const FITS: [Fit, string][] = [['shrink', 'Shrink to fit'], ['wrap', 'Wra
 export type TableCol = { key: string; x: number; w: number; align: Align; fit?: Fit };
 export type Element = {
   id: string;
-  kind: 'field' | 'text' | 'photo' | 'table';
+  kind: 'field' | 'text' | 'photo' | 'table' | 'signature';
+  sig?: string;          // signature: the marksheet_signature id
   key?: string;          // field: what to print
   text?: string;         // text: fixed words; field: optional prefix
   x: number; y: number; w: number; h?: number;
@@ -109,7 +110,8 @@ export function fontCss(fonts: FontOpt[], used: string[]) {
 export const usedFonts = (els: Element[], def: string) => [...new Set([def, ...els.map((e) => e.font).filter((x): x is string => !!x)])];
 export const validFont = (k: unknown) => typeof k === 'string' && (FONTS.some((f) => f.key === k) || /^custom:\d+$/.test(k));
 
-export type MarksheetData = { values: Record<string, string>; photoUrl: string | null; rows: Record<string, string>[] };
+export type MarksheetData = { values: Record<string, string>; photoUrl: string | null; rows: Record<string, string>[]; noSignatures?: boolean };
+export const signatureUrl = (id: string) => `/api/marksheet-signature/${id}`;
 
 export const SAMPLE: MarksheetData = {
   values: Object.fromEntries(FIELDS.map((f) => [f.key, f.sample])),
@@ -160,12 +162,13 @@ export function sanitize(raw: unknown, extraKeys: string[] = []): Element[] {
   const colKeys = new Set(TABLE_COLS.map((c) => c.key));
   const out: Element[] = [];
   for (const r of raw.slice(0, 200) as any[]) {
-    if (!r || !['field', 'text', 'photo', 'table'].includes(r.kind)) continue;
+    if (!r || !['field', 'text', 'photo', 'table', 'signature'].includes(r.kind)) continue;
     const e: Element = { id: String(r.id || newId()).slice(0, 40), kind: r.kind, x: num(r.x, 0, 100, 10), y: num(r.y, 0, 100, 10), w: num(r.w, 1, 100, 20) };
     if (r.kind === 'field') { if (!keys.has(r.key)) continue; e.key = r.key; if (r.text) e.text = String(r.text).slice(0, 60); }
     if (r.kind === 'text') e.text = String(r.text ?? '').slice(0, 500);
-    if (r.kind === 'photo' || r.kind === 'table') e.h = num(r.h, 1, 100, 10);
-    if (r.kind !== 'photo') { if (validFont(r.font)) e.font = r.font; if (r.kind !== 'table' && isFit(r.fit) && r.fit !== 'none') e.fit = r.fit; e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
+    if (r.kind === 'signature') { if (!/^\d+$/.test(String(r.sig ?? ''))) continue; e.sig = String(r.sig); }
+    if (r.kind === 'photo' || r.kind === 'table' || r.kind === 'signature') e.h = num(r.h, 1, 100, 10);
+    if (r.kind !== 'photo' && r.kind !== 'signature') { if (validFont(r.font)) e.font = r.font; if (r.kind !== 'table' && isFit(r.fit) && r.fit !== 'none') e.fit = r.fit; e.size = num(r.size, 4, 72, 11); e.bold = !!r.bold; e.upper = !!r.upper; e.align = align(r.align); e.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined; }
     if (r.kind === 'table') {
       e.rowH = num(r.rowH, 0.5, 20, 3);
       e.cols = (Array.isArray(r.cols) ? r.cols : []).filter((c: any) => c && colKeys.has(c.key)).slice(0, 10)

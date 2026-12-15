@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDateTime } from '@/lib/util';
-import { layoutOf, templateFieldOptions, fontOptions } from '@/lib/marksheets';
+import { layoutOf, templateFieldOptions, fontOptions, signaturesFor } from '@/lib/marksheets';
 import { PageHeader, Flash, Back, Field, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { MarksheetDesigner } from '@/components/MarksheetDesigner';
@@ -18,7 +18,7 @@ export default async function MarksheetTemplate({ params, searchParams }: { para
     from marksheet_template where id = ${tid} and enterprise_id = ${u.enterpriseId}`;
   if (!t) notFound();
   const back = `/exams/marksheets/${tid}`;
-  const [extra, fonts] = await Promise.all([templateFieldOptions(u.enterpriseId), fontOptions(u.enterpriseId)]);
+  const [extra, fonts, sigs] = await Promise.all([templateFieldOptions(u.enterpriseId), fontOptions(u.enterpriseId), signaturesFor(u.enterpriseId)]);
   const own = fonts.filter((f) => f.url);
   const sample = `${t.serial_prefix ?? ''}${String(t.serial_next).padStart(t.serial_pad, '0')}`;
   return (
@@ -39,7 +39,8 @@ export default async function MarksheetTemplate({ params, searchParams }: { para
           <h2 className="font-semibold">Layout</h2>
           <button className="btn btn-primary">Save layout</button>
         </div>
-        <MarksheetDesigner bgUrl={`/api/marksheet-bg/${tid}?v=${t.v}`} bgW={t.bg_width} bgH={t.bg_height} initial={layoutOf(t)} extraFields={extra} fonts={fonts} initialFont={t.font} />
+        {!sigs.length && <p className="mb-2 text-xs text-slate-500">Digital signature (optional): add one under <Link href="/exams/marksheets#signatures" className="link">Marksheet Templates › Digital signatures</Link>, then place it here with “+ Signature”.</p>}
+        <MarksheetDesigner bgUrl={`/api/marksheet-bg/${tid}?v=${t.v}`} bgW={t.bg_width} bgH={t.bg_height} initial={layoutOf(t)} extraFields={extra} fonts={fonts} initialFont={t.font} signatures={sigs.map((x) => ({ id: String(x.id), label: [x.name, x.title].filter(Boolean).join(' – ') }))} />
         <div className="mt-3 flex justify-end"><button className="btn btn-primary">Save layout</button></div>
       </form>
 

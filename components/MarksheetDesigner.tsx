@@ -18,7 +18,7 @@ function N({ v, on, step = 0.1, min = 0, max = 100 }: { v: number | undefined; o
   return <input type="number" className="input !py-1" step={step} min={min} max={max} value={v ?? ''} onChange={(ev) => on(r2(Number(ev.target.value)))} />;
 }
 
-export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], fonts, initialFont }: { bgUrl: string; bgW: number; bgH: number; initial: Element[]; extraFields?: Opt[]; fonts: FontOpt[]; initialFont: string }) {
+export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], fonts, initialFont, signatures = [] }: { bgUrl: string; bgW: number; bgH: number; initial: Element[]; extraFields?: Opt[]; fonts: FontOpt[]; initialFont: string; signatures?: { id: string; label: string }[] }) {
   const [els, setEls] = useState<Element[]>(initial);
   const [def, setDef] = useState(initialFont);
   const fctx = { fonts, def };
@@ -72,10 +72,11 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], 
     const e: Element = kind === 'field' ? { ...base, kind, key: 'candidate_name', w: 30, size: 11, bold: true, align: 'left' }
       : kind === 'text' ? { ...base, kind, text: 'Text', w: 30, size: 10, align: 'left' }
       : kind === 'photo' ? { ...base, kind, w: 15, h: 13 }
+      : kind === 'signature' ? { ...base, kind, x: 62, y: 86, w: 22, h: 5, sig: signatures[0]?.id }
       : { ...base, kind, x: 10, y: 45, w: 80, h: 25, rowH: 3.2, size: 10.5, cols: [{ key: 'subject', x: 2, w: 46, align: 'left' }, { key: 'max', x: 49, w: 12.5, align: 'center' }, { key: 'pass', x: 61.5, w: 12.5, align: 'center' }, { key: 'marks', x: 74, w: 13, align: 'center' }, { key: 'grade', x: 87, w: 13, align: 'center' }] };
     setEls((xs) => [...xs, e]); setSel(e.id);
   };
-  const label = (e: Element) => e.kind === 'field' ? (opts.find((o) => o.key === e.key)?.label ?? e.key) : e.kind === 'text' ? `Text: ${(e.text ?? '').slice(0, 24)}` : e.kind === 'photo' ? 'Photo' : 'Subject table';
+  const label = (e: Element) => e.kind === 'field' ? (opts.find((o) => o.key === e.key)?.label ?? e.key) : e.kind === 'text' ? `Text: ${(e.text ?? '').slice(0, 24)}` : e.kind === 'photo' ? 'Photo' : e.kind === 'signature' ? `Signature: ${signatures.find((x) => x.id === e.sig)?.label ?? '?'}` : 'Subject table';
   const setCol = (i: number, patch: Partial<TableCol>) => cur && set(cur.id, { cols: (cur.cols ?? []).map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   const tableRows = (e: Element) => Math.floor((e.h ?? 0) / (e.rowH || 1));
 
@@ -91,6 +92,8 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], 
           <button type="button" className="btn !py-1" onClick={() => add('text')}>+ Fixed text</button>
           <button type="button" className="btn !py-1" onClick={() => add('photo')}>+ Photo</button>
           <button type="button" className="btn !py-1" onClick={() => add('table')}>+ Subject table</button>
+          <button type="button" className="btn !py-1" onClick={() => add('signature')} disabled={!signatures.length}
+            title={signatures.length ? 'Place a digital signature' : 'Add a signature first under Marksheet Templates › Digital signatures'}>+ Signature</button>
           <label className="ml-auto flex items-center gap-1">Page font
             <select className="input !w-auto !py-1" value={def} onChange={(e) => setDef(e.target.value)} data-page-font>{fonts.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select></label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={sample} onChange={(e) => setSample(e.target.checked)} /> Sample values</label>
@@ -135,7 +138,13 @@ export function MarksheetDesigner({ bgUrl, bgW, bgH, initial, extraFields = [], 
               <label>Width %<N v={cur.w} on={(n) => set(cur.id, { w: n })} min={1} /></label>
               {cur.h !== undefined && <label>Height %<N v={cur.h} on={(n) => set(cur.id, { h: n })} min={1} /></label>}
             </div>
-            {cur.kind !== 'photo' && <>
+            {cur.kind === 'signature' && <>
+              <label className="block">Signature
+                <select className="input !py-1" value={cur.sig ?? ''} onChange={(e) => set(cur.id, { sig: e.target.value })} data-el-sig>
+                  {signatures.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+              <p className="text-xs text-slate-500">The signature keeps its shape inside the box. It is left out when “Digital signature: no” is chosen at printing.</p>
+            </>}
+            {cur.kind !== 'photo' && cur.kind !== 'signature' && <>
               <label className="block">Font
                 <select className="input !py-1" value={cur.font ?? ''} onChange={(e) => set(cur.id, { font: e.target.value || undefined })} data-el-font
                   style={{ fontFamily: (fonts.find((f) => f.key === (cur.font || def)) ?? fonts[0]).family }}>

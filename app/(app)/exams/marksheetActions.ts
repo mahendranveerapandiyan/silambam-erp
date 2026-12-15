@@ -3,7 +3,7 @@ import { sql } from '@/lib/db';
 import { requirePriv, requireUser, assertPriv, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { defaultLayout, validFont } from '@/lib/marksheetLayout';
-import { backgroundImage, cleanLayout, fontFile, issueNumbers, printableCandidates, printsAll } from '@/lib/marksheets';
+import { backgroundImage, cleanLayout, fontFile, signatureImage, issueNumbers, printableCandidates, printsAll } from '@/lib/marksheets';
 
 const BASE = '/exams/marksheets';
 
@@ -43,6 +43,11 @@ export async function saveMarksheetTemplate(id: string, fd: FormData) {
     const o = formObj(fd);
     if (o._part === 'layout') {
       const els = await cleanLayout(u.enterpriseId, o.elements);
+      const sigIds = [...new Set(els.filter((e) => e.kind === 'signature').map((e) => e.sig!))];
+      if (sigIds.length) {
+        const ok = new Set((await sql`select id from marksheet_signature where enterprise_id = ${u.enterpriseId} and id in ${sql(sigIds)}`).map((r) => String(r.id)));
+        if (sigIds.some((x) => !ok.has(x))) throw new Error('A signature on the layout no longer exists – choose another');
+      }
       const font = validFont(o.font) ? o.font! : t.font;
       if (font.startsWith('custom:')) { const [f] = await sql`select 1 from marksheet_font where id = ${font.slice(7)} and enterprise_id = ${u.enterpriseId}`; if (!f) throw new Error('That uploaded font no longer exists – choose another'); }
       await sql`update marksheet_template set elements = ${els as any}, font = ${font}, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
@@ -95,7 +100,7 @@ export async function printMarksheets(examId: string, fd: FormData) {
     const ids = fd.getAll('cid').map(String).filter((x) => allowed.has(x));
     if (!ids.length) throw new Error('Tick the students whose marksheets you want to print (only published results can be printed)');
     await issueNumbers(u, exam, t, ids);
-    return { to: `/print/marksheets/${examId}?t=${t.id}&bg=${o.background === 'N' ? 0 : 1}&c=${ids.join(',')}`, msg: `${ids.length} marksheet(s) ready to print` };
+    return { to: `/print/marksheets/${examId}?t=${t.id}&bg=${o.background === 'N' ? 0 : 1}${o.signatures === 'N' ? '&sg=0' : ''}&c=${ids.join(',')}`, msg: `${ids.length} marksheet(s) ready to print` };
   });
 }
 
@@ -123,5 +128,36 @@ export async function deleteMarksheetFont(id: string, fd: FormData) {
     if (used.length) throw new Error(`“${f.name}” is used by ${used.map((x) => x.name).join(', ')} – choose another font there first`);
     await sql`delete from marksheet_font where id = ${id}`;
     return { msg: `Font “${f.name}” deleted.` };
+  });
+}
+
+// ------------------------------------------------------------------ signatures
+export async function saveMarksheetSignature(id: string | null, fd: FormData) {
+  const u = await requirePriv('CD_MARKSHEET_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, BASE), async () => {
+    const o = formObj(fd);
+    if (!o.name) throw new Error('Enter whose signature this is (e.g. Director of Examination)');
+    const img = await signatureImage(fd.get('image'), o.drawn);
+    if (id) {
+      const [s] = await sql`select id from marksheet_signature where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+      if (!s) throw new Error('Signature not found');
+      await sql`update marksheet_signature set ${sql({ name: o.name, title: o.title, ...(img ?? {}), last_updated_by: u.username, last_update_date: new Date() })} where id = ${id}`;
+      return { msg: `Signature “${o.name}” saved.${img ? ' New signature image in use on every template.' : ''}` };
+    }
+    if (!img) throw new Error('Draw the signature in the box or upload a picture of it');
+    await sql`insert into marksheet_signature ${sql({ enterprise_id: u.enterpriseId, name: o.name, title: o.title, ...img, created_by: u.username, last_updated_by: u.username })}`;
+    return { msg: `Signature “${o.name}” added – place it on a template with “+ Signature”.` };
+  });
+}
+
+export async function deleteMarksheetSignature(id: string, fd: FormData) {
+  const u = await requirePriv('CD_MARKSHEET_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, BASE), async () => {
+    const [s] = await sql`select name from marksheet_signature where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!s) throw new Error('Signature not found');
+    const used = await sql`select name from marksheet_template where enterprise_id = ${u.enterpriseId} and exists (select 1 from jsonb_array_elements(elements) e where e->>'sig' = ${id})`;
+    if (used.length) throw new Error(`“${s.name}” is placed on ${used.map((x) => x.name).join(', ')} – remove it from the layout first`);
+    await sql`delete from marksheet_signature where id = ${id}`;
+    return { msg: `Signature “${s.name}” deleted.` };
   });
 }
