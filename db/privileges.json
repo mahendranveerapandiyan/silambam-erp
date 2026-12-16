@@ -821,5 +821,37 @@
    "INCHARGE": "R"
   },
   "seq": 725
+ },
+ {
+  "code": "CD_COMPETITION_SETUP_PRV",
+  "name": "Competition setup (sports, arenas, teams, levels, categories, tournament types, evaluation templates)",
+  "defaults": {},
+  "module": "Competitions",
+  "seq": 500
+ },
+ {
+  "code": "CD_COMPETITION_PRV",
+  "name": "Competitions – create, publish and run",
+  "defaults": {},
+  "module": "Competitions",
+  "seq": 501
+ },
+ {
+  "code": "CD_COMPETITION_ENTRY_PRV",
+  "name": "Competitions – register own students",
+  "defaults": {
+   "INCHARGE": "W"
+  },
+  "module": "Competitions",
+  "seq": 502
+ },
+ {
+  "code": "CD_COMPETITION_SCORE_PRV",
+  "name": "Competitions – score bouts / skills in assigned arenas",
+  "defaults": {
+   "INCHARGE": "W"
+  },
+  "module": "Competitions",
+  "seq": 503
  }
 ]

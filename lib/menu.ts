@@ -91,6 +91,17 @@ export const MENU: MenuGroup[] = [
     ],
   },
   {
+    label: 'Competitions',
+    items: [
+      { label: 'Competitions', href: '/competitions', priv: 'CD_COMPETITION_PRV|CD_COMPETITION_ENTRY_PRV|CD_COMPETITION_SCORE_PRV' },
+      { label: 'Create Competition', href: '/competitions/new', priv: 'CD_COMPETITION_PRV' },
+      { label: 'Sports, Arenas & Teams', href: '/competitions/setup', priv: 'CD_COMPETITION_SETUP_PRV' },
+      { label: 'Competition Categories', href: '/competitions/setup/categories', priv: 'CD_COMPETITION_SETUP_PRV' },
+      { label: 'Tournament Types', href: '/competitions/setup/tournament-types', priv: 'CD_COMPETITION_SETUP_PRV' },
+      { label: 'Evaluation Templates', href: '/competitions/setup/templates', priv: 'CD_COMPETITION_SETUP_PRV' },
+    ],
+  },
+  {
     label: 'Events',
     items: [
       { label: 'Events & Tournaments', href: '/events', priv: 'CD_EVENT_SETUP_PRV|CD_EVENT_PARTICIPANT_PRV' },
