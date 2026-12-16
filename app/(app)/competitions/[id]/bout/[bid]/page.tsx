@@ -1,0 +1,57 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { requirePriv } from '@/lib/auth';
+import { sql } from '@/lib/db';
+import { lookupOptions } from '@/lib/lookups';
+import { todayISO } from '@/lib/util';
+import { categoryDay, canScore, entriesOf } from '@/lib/cmpDay';
+import { carried } from '@/lib/cmpConfig';
+import { PageHeader, Flash, Back, type SP } from '@/components/ui';
+import { Timer } from '@/components/cmp/Timer';
+import { BoutSheet } from '@/components/cmp/BoutSheet';
+import { saveBout } from '../../../dayActions';
+
+/** Score one sparring bout – red v blue, with the round timer. */
+export default async function Bout({ params, searchParams }: { params: Promise<{ id: string; bid: string }>; searchParams: SP }) {
+  const u = await requirePriv(['CD_COMPETITION_PRV', 'CD_COMPETITION_SCORE_PRV']);
+  const { id, bid } = await params;
+  const [b] = await sql`select b.* from cmp_bout b join cmp_comp_category cc on cc.id = b.comp_category_id where b.id = ${bid} and cc.competition_id = ${id}`;
+  if (!b || b.bye_flag === 'Y') notFound();
+  const d = await categoryDay(String(b.comp_category_id), u.enterpriseId);
+  if (!d || !d.cfg) notFound();
+  const scorer = await canScore(u, d);
+  const sp = d.cfg.sparring;
+  const ents = new Map((await entriesOf(String(d.k.id))).map((e) => [String(e.id), e]));
+  const seq = d.process === 'OPTION' && d.cfg.combine.mode === 'SEQUENCE' && d.cfg.combine.first === 'SKILL';
+  const side = (key: 'RED' | 'BLUE', eid: unknown, color: { name: string; hex: string }) => {
+    const e = ents.get(String(eid));
+    const skillNames = e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
+    return { key, color, name: e?.name ?? '?', detail: [e?.slot_no ? `Slot ${e.slot_no}` : null, e?.team_name ? e.members : e?.assignment_number].filter(Boolean).join(' · '),
+      sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null };
+  };
+  const scores = await sql`select * from cmp_bout_score where bout_id = ${bid}`;
+  const initial = Object.fromEntries(scores.map((r) => [`${r.side}_${r.round_key}_${r.sub_flag}`, {
+    points: r.points === null ? '' : String(Number(r.points)), negative: r.negative === null ? '' : String(Number(r.negative)), reason: r.negative_reason ?? '', warnings: r.warnings === null ? '' : String(r.warnings),
+  }]));
+  const L = async (t: string) => (await lookupOptions(t, todayISO())).map((o) => ({ value: o.value, label: o.label }));
+  const tieAll = await L('CMP_TIE_BREAK');
+  const stageFormat = d.stages.find((s) => s.stage_no === b.stage_no)?.format ?? 'KNOCKOUT';
+  const winnerSide = String(b.winner_entry_id) === String(b.red_entry_id) ? 'RED' : String(b.winner_entry_id) === String(b.blue_entry_id) ? 'BLUE' : '';
+  const back = `/competitions/${id}/bout/${bid}`;
+  return (
+    <div className="max-w-6xl">
+      <PageHeader title={`${d.k.name} – bout #${b.bout_no}`} subtitle={<>{d.stages.find((s) => s.stage_no === b.stage_no)?.name} · round {b.round_no}{b.group_no ? ` · group ${String.fromCharCode(64 + Number(b.group_no))}` : ''} · {d.k.arena_name ?? ''}</>}
+        actions={<Link href={`/competitions/${id}/day/${d.k.id}`} className="btn">Back to fixtures</Link>} />
+      <Flash sp={await searchParams} />
+      <div className="mb-3"><Timer presets={sp.rounds.map((r) => ({ label: r.name, sec: r.time_sec }))} rest={sp.rest_sec} /></div>
+      <form action={saveBout.bind(null, String(d.k.id), bid)} className="card space-y-3" key={`${b.scored_at ?? ''}`}>
+        <Back to={back} />
+        <BoutSheet sides={[side('RED', b.red_entry_id, sp.colors[0]), side('BLUE', b.blue_entry_id, sp.colors[1])]} rounds={sp.rounds} allowSub={sp.allow_sub && d.k.competition_type === 'TEAM'}
+          negative={sp.negative} warnings={sp.warnings} initial={initial} dq={b.disqualified_entry_id ? (String(b.disqualified_entry_id) === String(b.red_entry_id) ? 'RED' : 'BLUE') : ''} dqReasonInit={b.disqualify_reason ?? ''}
+          tieInit={b.decided_by === 'TIE_BREAK' ? winnerSide : ''} tieMethodInit={b.tie_break_code ?? ''} negReasons={await L('CMP_NEGATIVE_REASON')} dqReasons={await L('CMP_DISQUALIFY_REASON')}
+          tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer} />
+        {scorer && <div className="flex justify-end"><button className="btn btn-primary">Save result</button></div>}
+      </form>
+    </div>
+  );
+}

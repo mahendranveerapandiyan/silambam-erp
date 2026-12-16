@@ -50,6 +50,8 @@ export const NOTIFICATIONS: NDef[] = [
     body: 'You can take part in: {{categories}} · Ask your master to register you before {{registration_close}}', fields: cmp },
   { code: 'CMP_REGISTERED', module: 'Competitions', label: 'Student registered', to: 'Student & parents', student: true, title: '{{student_name}} registered for {{competition_name}}',
     body: 'Category: {{category}} · {{start_date}} · Fee: {{fee}}', fields: [...cmp, F('category', 'Category', 'Boys – Below 10'), F('fee', 'Fee', '₹300')] },
+  { code: 'CMP_RESULT', module: 'Competitions', label: 'Competition result', to: 'Participants & parents', student: true, title: '{{student_name}}: {{position}} in {{category}}',
+    body: '{{competition_name}} · Congratulations!', fields: [...cmp, F('category', 'Category', 'Boys – Below 10'), F('position', 'Position', '1st – Winner')] },
   // ---------------- calendar
   { code: 'CAL_HOLIDAY', module: 'Calendar', label: 'Holiday declared', to: 'Staff, students & parents it is for', title: 'Holiday declared: {{event_title}} – {{when}}',
     body: '{{when}} · at {{location}} · For: {{for}} · {{holiday_note}} · {{description}}', fields: cal },

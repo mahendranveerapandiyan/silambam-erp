@@ -27,7 +27,11 @@ export default async function Competition({ params, searchParams }: { params: Pr
       (select string_agg((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = st.person_id order by effective_start_date desc limit 1) || case when st.role_code = 'INCHARGE' then ' (incharge)' else '' end, ', ' order by st.role_code, st.id)
         from cmp_arena_staff st where st.competition_arena_id = ca.id) staff
     from cmp_competition_arena ca join cmp_arena a on a.id = ca.arena_id where ca.competition_id = ${id} order by a.name`;
-  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`]];
+  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results']];
+  const results = tab === 'results' ? await sql`select e.comp_category_id, e.final_position, e.skill_score,
+      coalesce(t.name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name
+    from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id left join cmp_team t on t.id = e.team_id
+    where cc.competition_id = ${id} and e.final_position is not null order by e.final_position, name` : [];
   return (
     <div className="max-w-7xl">
       <PageHeader title={c.name} subtitle={<>{c.code} · {c.sport_name} · {c.competition_type === 'TEAM' ? 'Team' : 'Individual'} · Level {c.level_no} {c.level_name} · {fmtDate(c.start_date)}{c.end_date !== c.start_date ? ` – ${fmtDate(c.end_date)}` : ''} · <Badge color={COLOR[c.status_code]}>{c.status_code.replace('_', ' ')}</Badge></>}
@@ -50,6 +54,24 @@ export default async function Competition({ params, searchParams }: { params: Pr
             <table className="tbl"><thead><tr><th>Category</th><th>Arena</th><th>Evaluation</th><th>Tournament type</th><th>Bye / order</th><th>Fee</th><th>Entries</th></tr></thead>
               <tbody>{cats.map((k) => <tr key={k.id}><td className="font-medium"><Link className="link" href={`/competitions/${id}?tab=entries&cat=${k.id}`}>{k.name}</Link></td><td>{k.arena_name ?? '—'}</td><td>{k.template_name}</td><td>{k.type_name}</td>
                 <td className="text-sm">{label3(BYE_SYSTEMS, k.bye)} / {label3(DRAW_METHODS, k.draw)}</td><td>{k.fee ? money(k.fee) : '—'}</td><td>{k.entries}</td></tr>)}</tbody></table></div>
+        </div>
+      )}
+      {tab === 'day' && (
+        <div className="card" data-day>
+          <table className="tbl"><thead><tr><th>Category</th><th>Arena</th><th>Entries</th><th>Status</th><th>Now</th><th /></tr></thead>
+            <tbody>{cats.map((k) => <tr key={k.id}><td className="font-medium">{k.name}</td><td>{k.arena_name ?? '—'}</td><td>{k.entries}</td>
+              <td><Badge color={k.status_code === 'COMPLETED' ? 'purple' : k.status_code === 'RUNNING' ? 'blue' : 'gray'}>{k.status_code === 'OPEN' ? 'Not started' : k.status_code}</Badge></td>
+              <td className="text-sm">{k.status_code === 'RUNNING' ? `level ${k.current_stage}` : ''}</td>
+              <td><Link className="btn btn-sm btn-primary" href={`/competitions/${id}/day/${k.id}`}>Open</Link></td></tr>)}</tbody></table>
+          <p className="mt-2 text-sm text-slate-500">Open a category to enter slot numbers, make the fixtures, evaluate skills and score bouts (with the round timer).</p>
+        </div>
+      )}
+      {tab === 'results' && (
+        <div className="grid gap-4 md:grid-cols-2" data-results>
+          {cats.map((k) => { const rs = results.filter((r) => String(r.comp_category_id) === String(k.id)); return (
+            <div key={k.id} className="card"><h2 className="h2 mb-2">{k.name} {k.status_code !== 'COMPLETED' && <Badge color="gray">not finished</Badge>}</h2>
+              {rs.length ? <table className="tbl"><tbody>{rs.map((r, i) => <tr key={i}><td className="w-24 font-semibold">{['', '🥇 1st', '🥈 2nd', '🥉 3rd'][r.final_position] ?? `${r.final_position}th`}</td><td>{r.name}</td><td className="text-sm text-slate-500">{r.skill_score !== null ? `skill ${Number(r.skill_score)}` : ''}</td></tr>)}</tbody></table>
+                : <p className="text-sm text-slate-500">No results yet.</p>}</div>); })}
         </div>
       )}
       {tab === 'entries' && <EntriesTab u={u} c={c} cat={s(sp.cat)} back={`/competitions/${id}?tab=entries`} />}
