@@ -657,6 +657,13 @@
   "seq": 657
  },
  {
+  "code": "CD_NOTIFICATION_TEMPLATE_PRV",
+  "name": "Notification Messages (wording of automatic notifications)",
+  "defaults": {},
+  "module": "Configuration",
+  "seq": 657
+ },
+ {
   "code": "CD_USER_GROUP_PRV",
   "name": "User Groups",
   "module": "Configuration",

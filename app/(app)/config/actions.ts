@@ -9,6 +9,8 @@ import { makeUsername, personLoginInfo } from '@/lib/usernames';
 import { THEME_KEYS } from '@/lib/theme';
 import { lookupPrivs } from '@/lib/menu';
 import { lookupUsage, describeUsage } from '@/lib/lookupUsage';
+import { defOf } from '@/lib/notificationCatalog';
+import { clearTemplateCache } from '@/lib/notificationTemplates';
 
 // ---------------- Lookups ----------------
 export async function createLookupType(fd: FormData) {
@@ -407,5 +409,31 @@ export async function saveFieldRules(page: string, fd: FormData) {
     const n = open.filter((x) => vis.has(x.name) && req.has(x.name)).length, h = open.filter((x) => !vis.has(x.name)).length;
     const clash = open.filter((x) => !vis.has(x.name) && req.has(x.name)).length;
     return { msg: `${p.label}: ${n} mandatory, ${h} hidden.${clash ? ` ${clash} hidden field(s) were not made mandatory.` : ''}` };
+  });
+}
+
+// ------------------------------------------------------------------ notification messages
+export async function saveNotificationTemplate(code: string, fd: FormData) {
+  const u = await requirePriv('CD_NOTIFICATION_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, `/config/notifications/${code}`), async () => {
+    const d = defOf(code);
+    if (!d) throw new Error('Unknown notification');
+    const o = formObj(fd);
+    const title = (o.title_tpl ?? '').trim(), body = (o.body_tpl ?? '').trim();
+    if (!title) throw new Error('Enter the title');
+    await sql`insert into notification_template (enterprise_id, code, title_tpl, body_tpl, enabled_flag, last_updated_by)
+      values (${u.enterpriseId}, ${code}, ${title}, ${body}, ${o.enabled_flag === 'Y' ? 'Y' : 'N'}, ${u.username})
+      on conflict (enterprise_id, code) do update set title_tpl = excluded.title_tpl, body_tpl = excluded.body_tpl, enabled_flag = excluded.enabled_flag, last_updated_by = excluded.last_updated_by, last_update_date = now()`;
+    clearTemplateCache();
+    return { msg: `“${d.label}” saved${o.enabled_flag === 'Y' ? '' : ' – it is turned off and will not be sent'}.` };
+  });
+}
+
+export async function resetNotificationTemplate(code: string, fd: FormData) {
+  const u = await requirePriv('CD_NOTIFICATION_TEMPLATE_PRV', 'WRITE');
+  await act(backOf(fd, `/config/notifications/${code}`), async () => {
+    await sql`delete from notification_template where enterprise_id = ${u.enterpriseId} and code = ${code}`;
+    clearTemplateCache();
+    return { msg: `Back to the standard wording (and turned on).` };
   });
 }

@@ -144,6 +144,7 @@ export const MENU: MenuGroup[] = [
       { label: 'User Name Rules', href: '/config/user-names', priv: 'CD_USER_NAME_RULE_PRV' },
       { label: 'User Groups', href: '/config/user-groups', priv: 'CD_USER_GROUP_PRV' },
       { label: 'Approval Rules', href: '/config/approval-rules', priv: 'CD_APPROVAL_RULE_PRV' },
+      { label: 'Notification Messages', href: '/config/notifications', priv: 'CD_NOTIFICATION_TEMPLATE_PRV' },
       { label: 'Users', href: '/config/users', priv: 'CD_USER_PRV' },
       { label: 'Roles & Privileges', href: '/config/roles', priv: 'CD_ROLE_PRV' },
     ],

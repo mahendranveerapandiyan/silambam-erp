@@ -28,9 +28,10 @@ export async function notifyExamScheduled(db: Tx | typeof sql, examId: string, a
     from exam x where x.id = ${examId}`;
   if (!exam) return 0;
   const users = (await examStaffUsers(db, exam)).filter((id) => id !== String(exceptUserId ?? ''));
+  const [type] = await db`select meaning from lookup_value where lookup_type = 'EXAM_TYPE' and lookup_code = ${exam.exam_type_code}`;
   return notify(db, exam.enterprise_id, users, {
-    category: 'INFO', title: `${again ? 'Reminder: ' : 'New exam: '}${exam.name} on ${fmtDate(exam.exam_date)} – assign your students`,
-    body: `Grades: ${exam.grades ?? '—'}. Open the exam › Assign Students to enrol the eligible students of your classes; their exam fee is added to their fee page.`,
+    category: 'INFO', code: again ? 'EXAM_REMINDER' : 'EXAM_NEW',
+    vars: { exam_name: exam.name, exam_date: fmtDate(exam.exam_date), exam_type: type?.meaning ?? exam.exam_type_code, grades: exam.grades ?? '—' },
     link: `/exams/${exam.id}?tab=eligible`, actor,
   });
 }

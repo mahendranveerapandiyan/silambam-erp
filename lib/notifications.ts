@@ -1,19 +1,30 @@
 import 'server-only';
 import { kickPush } from './push';
+import { renderNote } from './notificationTemplates';
 import { sql, type Tx } from './db';
 import type { SessionUser } from './auth';
 import { matchRule, type Facts } from './approvals';
 import { managerOf } from './people';
-import { todayISO } from './util';
+import { todayISO, fmtDate } from './util';
 
-export type Note = { title: string; body?: string | null; link?: string | null; category?: 'FYI' | 'APPROVAL' | 'INFO'; actor?: string | null };
+/**
+ * A notification. With `code` the title and message come from Configuration › Notification Messages
+ * (lib/notificationCatalog), filled with `vars`; a message the school turned off is not sent.
+ */
+export type Note = { title?: string; body?: string | null; link?: string | null; category?: 'FYI' | 'APPROVAL' | 'INFO'; actor?: string | null; code?: string; vars?: Record<string, unknown> };
 
 /** Send a notification (the bell) to users – each once. */
 export async function notify(tx: Tx | typeof sql, enterpriseId: string, userIds: (string | number)[], n: Note) {
   const ids = [...new Set(userIds.map(String))].filter(Boolean);
+  if (!ids.length) return 0;
+  if (n.code) {
+    const r = await renderNote(enterpriseId, n.code, { actor: n.actor ?? 'System', ...(n.vars ?? {}) });
+    if (!r) return 0; // turned off
+    n = { ...n, title: r.title, body: r.body };
+  }
   for (const id of ids)
     await tx`insert into notification (enterprise_id, user_id, category, title, body, link, actor)
-      values (${enterpriseId}, ${id}, ${n.category ?? 'FYI'}, ${n.title}, ${n.body ?? null}, ${n.link ?? null}, ${n.actor ?? null})`;
+      values (${enterpriseId}, ${id}, ${n.category ?? 'FYI'}, ${n.title ?? ''}, ${n.body ?? null}, ${n.link ?? null}, ${n.actor ?? null})`;
   if (ids.length) kickPush(); // also to phones / browsers with notifications turned on
   return ids.length;
 }
@@ -125,6 +136,8 @@ export async function examPublished(u: SessionUser, exam: { id: string | number;
     const pass = cands.filter((c) => c.result_code === 'PASS').length, fail = cands.filter((c) => c.result_code === 'FAIL').length;
     const incharges = (await sql`select distinct ua.id from user_account ua join user_role ur on ur.user_id = ua.id and ur.role_code = 'INCHARGE'
       where ua.enterprise_id = ${E} and ua.active_flag = 'Y' and ua.id <> ${u.id}`).map((r) => String(r.id));
-    await notify(sql, E, incharges, { category: 'INFO', title: `Results published: ${exam.name}`, body: `${cands.length} student(s) · ${pass} passed${fail ? ` · ${fail} failed` : ''} – published by ${u.displayName}`, link: `/exams/${exam.id}?tab=results`, actor: u.displayName });
+    const [x] = await sql`select e.exam_date, (select meaning from lookup_value where lookup_type = 'EXAM_TYPE' and lookup_code = e.exam_type_code) exam_type from exam e where e.id = ${exam.id}`;
+    await notify(sql, E, incharges, { category: 'INFO', code: 'EXAM_RESULTS_STAFF', vars: { exam_name: exam.name, exam_date: x?.exam_date ? fmtDate(x.exam_date) : '', exam_type: x?.exam_type, students: cands.length, passed: pass, failed: fail },
+      link: `/exams/${exam.id}?tab=results`, actor: u.displayName });
   } catch (e) { console.error('Exam result notifications failed', e); }
 }

@@ -119,18 +119,21 @@ export async function submitItemRequests(u: SessionUser, p: { lines: { itemId: s
   return made;
 }
 
+/** Fields of an item request for the notification messages. */
+async function itemVars(db: Tx | typeof sql, r: Row) {
+  const [who] = await db`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${r.person_id} order by effective_start_date desc limit 1`;
+  return { request_number: r.request_number, request_type: TYPE_LABEL[r.request_type as ReqType], staff_name: who?.n ?? 'a staff member', items: await lineText(db, String(r.id)), to_date: r.to_date ? fmtDate(r.to_date) : null };
+}
+
 /** Approval finished: ready to hand over; the item desk is told. */
 export async function markApproved(tx: Tx, id: string, actor: string, comments: string | null = null) {
   const [r] = await tx`update item_request set status_code = 'APPROVED', decided_by = ${actor}, decided_at = now(), decision_comments = ${comments}, last_update_date = now()
     where id = ${id} and status_code = 'PENDING' returning *`;
   if (!r) return null;
   await history(tx, id, 'Approved', actor, comments);
-  const who = await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${r.person_id} order by effective_start_date desc limit 1`;
-  await notify(tx, r.enterprise_id, await deskUsers(tx, r.enterprise_id), {
-    category: 'INFO', title: `Approved – hand over ${r.request_number}`, body: `${TYPE_LABEL[r.request_type as ReqType]} of ${who[0]?.n ?? 'a staff member'}: ${await lineText(tx, id)}`,
-    link: `/item-requests/${id}`, actor,
-  });
-  if (actor === 'SYSTEM') await notify(tx, r.enterprise_id, await staffUsers(tx, r), { category: 'INFO', title: `${r.request_number} approved`, body: 'Collect the items from the item / store incharge.', link: `/item-requests/${id}`, actor });
+  const vars = await itemVars(tx, r);
+  await notify(tx, r.enterprise_id, await deskUsers(tx, r.enterprise_id), { category: 'INFO', code: 'ITEM_APPROVED_DESK', vars, link: `/item-requests/${id}`, actor });
+  if (actor === 'SYSTEM') await notify(tx, r.enterprise_id, await staffUsers(tx, r), { category: 'INFO', code: 'ITEM_APPROVED_STAFF', vars, link: `/item-requests/${id}`, actor });
   return r;
 }
 
@@ -177,8 +180,8 @@ export async function handOver(u: SessionUser, id: string, inp: HandOverInput) {
     const conds = lines.map((l) => inp.conditions[String(l.id)] ? `${l.name}: ${inp.conditions[String(l.id)].toLowerCase()}` : null).filter(Boolean).join(', ');
     await history(tx, id, 'Handed over', u.username, [charge === 'PAID' ? `Paid ₹${amount} (${inp.paymentMode})` : charge === 'FREE' ? 'Free – internal use' : null, conds && `Condition: ${conds}`, remarks].filter(Boolean).join(' · ') || null);
     await notify(tx, u.enterpriseId, (await staffUsers(tx, r)).filter((x) => x !== String(u.id)), {
-      category: 'INFO', title: `${r.request_number}: items handed over to you`,
-      body: type === 'PASS' ? `Surrender them to the item incharge by ${fmtDate(r.to_date)}.` : 'Internal purchase completed.', link: `/item-requests/${id}`, actor: u.displayName,
+      category: 'INFO', code: 'ITEM_HANDED_OVER', vars: { ...(await itemVars(tx, r)), instructions: type === 'PASS' ? `Surrender them to the item incharge by ${fmtDate(r.to_date)}.` : 'Internal purchase completed.' },
+      link: `/item-requests/${id}`, actor: u.displayName,
     });
     return { number: r.request_number as string, type, amount, charge };
   });
@@ -209,7 +212,8 @@ export async function surrender(u: SessionUser, id: string, qty: Record<string, 
     const summary = lines.map((l) => { const q = qty[String(l.id)]; return q && (q.back || q.lost) ? `${l.name}: ${q.back} back${q.condition ? ` (${q.condition.toLowerCase()})` : ''}${q.lost ? `, ${q.lost} lost/damaged` : ''}` : null; }).filter(Boolean).join('; ');
     await history(tx, id, done ? 'Surrendered – closed' : 'Partly surrendered', u.username, [summary, remarks].filter(Boolean).join(' · '));
     await notify(tx, u.enterpriseId, (await staffUsers(tx, r)).filter((x) => x !== String(u.id)), {
-      category: 'INFO', title: `${r.request_number}: ${done ? 'all items surrendered – closed' : 'items partly surrendered'}`, body: summary, link: `/item-requests/${id}`, actor: u.displayName,
+      category: 'INFO', code: 'ITEM_SURRENDERED', vars: { ...(await itemVars(tx, r)), status_text: done ? 'all items surrendered – closed' : 'items partly surrendered', details: summary },
+      link: `/item-requests/${id}`, actor: u.displayName,
     });
     return { done, number: r.request_number as string };
   });
@@ -228,8 +232,7 @@ export async function sendItemReminders(enterpriseId?: string) {
   for (const r of due) {
     const days = (Date.parse(r.to_date) - Date.parse(today)) / 86400000;
     sent += await notify(sql, r.enterprise_id, await staffUsers(sql, r), {
-      category: 'INFO', title: `Reminder: surrender ${r.request_number} ${days === 0 ? 'today' : `in ${days} day(s)`}`,
-      body: `${await lineText(sql, r.id)} – due back on ${fmtDate(r.to_date)}. Hand them to the item / store incharge.`, link: `/item-requests/${r.id}`, actor: 'System',
+      category: 'INFO', code: 'ITEM_REMINDER', vars: { ...(await itemVars(sql, r)), days_label: days === 0 ? 'today' : `in ${days} day(s)` }, link: `/item-requests/${r.id}`, actor: 'System',
     });
     await sql`update item_request set reminder_sent_on = ${today} where id = ${r.id}`;
     await history(sql, r.id, 'Due-date reminder sent', 'SYSTEM');
@@ -239,9 +242,9 @@ export async function sendItemReminders(enterpriseId?: string) {
       and (r.overdue_reminder_on is null or r.overdue_reminder_on < ${today}) ${enterpriseId ? sql`and r.enterprise_id = ${enterpriseId}` : sql``}`;
   for (const r of late) {
     const days = (Date.parse(today) - Date.parse(r.to_date)) / 86400000;
-    const body = `${await lineText(sql, r.id)} – was due on ${fmtDate(r.to_date)} (${days} day(s) overdue).`;
-    sent += await notify(sql, r.enterprise_id, await staffUsers(sql, r), { category: 'INFO', title: `Overdue: surrender ${r.request_number}`, body, link: `/item-requests/${r.id}`, actor: 'System' });
-    sent += await notify(sql, r.enterprise_id, await deskUsers(sql, r.enterprise_id), { category: 'INFO', title: `Overdue Item Pass ${r.request_number}`, body, link: `/item-requests/${r.id}`, actor: 'System' });
+    const vars = { ...(await itemVars(sql, r)), days_overdue: days };
+    sent += await notify(sql, r.enterprise_id, await staffUsers(sql, r), { category: 'INFO', code: 'ITEM_OVERDUE_STAFF', vars, link: `/item-requests/${r.id}`, actor: 'System' });
+    sent += await notify(sql, r.enterprise_id, await deskUsers(sql, r.enterprise_id), { category: 'INFO', code: 'ITEM_OVERDUE_DESK', vars, link: `/item-requests/${r.id}`, actor: 'System' });
     await sql`update item_request set overdue_reminder_on = ${today} where id = ${r.id}`;
   }
   return { due: due.length, overdue: late.length, sent };
@@ -275,8 +278,8 @@ export async function alertLowStock(db: Tx | typeof sql, enterpriseId: string, b
     where ua.enterprise_id = ${enterpriseId} and ua.active_flag = 'Y'`).map((r) => String(r.id));
   const to = [...new Set([...(await deskUsers(db, enterpriseId)), ...stockUsers])];
   return notify(db, enterpriseId, to, {
-    category: 'INFO', title: `Low stock at ${bu?.name ?? 'a branch'}: ${low.map((l) => l.name).join(', ')}`,
-    body: low.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''}: ${now.get(String(l.id)) ?? 0} left (reorder level ${Number(l.reorder_level)})`).join('; '), link: '/inventory', actor,
+    category: 'INFO', code: 'LOW_STOCK', vars: { branch: bu?.name ?? 'a branch', items: low.map((l) => l.name).join(', '),
+      details: low.map((l) => `${l.name}${l.size_label ? ` ${l.size_label}` : ''}: ${now.get(String(l.id)) ?? 0} left (reorder level ${Number(l.reorder_level)})`).join('; ') }, link: '/inventory', actor,
   });
 }
 
@@ -323,7 +326,7 @@ export async function applyExtension(tx: Tx, extId: string, actor: string) {
       last_updated_by = ${actor}, last_update_date = now() where id = ${x.request_id} and status_code = 'ISSUED' returning *`;
   if (!r) throw new Error('The items of this pass are no longer out – the extension cannot be applied');
   await history(tx, x.request_id, `Extended to ${fmtDate(x.new_to_date)}`, actor);
-  if (actor === 'SYSTEM') await notify(tx, r.enterprise_id, await staffUsers(tx, r), { category: 'INFO', title: `${r.request_number} extended to ${fmtDate(x.new_to_date)}`, link: `/item-requests/${r.id}`, actor });
+  if (actor === 'SYSTEM') await notify(tx, r.enterprise_id, await staffUsers(tx, r), { category: 'INFO', code: 'ITEM_EXTENDED', vars: { ...(await itemVars(tx, r)), new_to_date: fmtDate(x.new_to_date) }, link: `/item-requests/${r.id}`, actor });
   return r;
 }
 

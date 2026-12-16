@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql, type Row } from './db';
 import { notify } from './notifications';
+import { fmtDate } from './util';
 
 /*
  * When an exam's results and marksheets become visible to students and parents (portal, notifications,
@@ -108,7 +109,10 @@ async function usersOf(personId: string | number) {
  * Called on publishing and, throttled, on page loads (so a release date in the future is announced when it comes).
  */
 export async function announceReleases(onlyExamId?: string | number, actor = 'School') {
-  const due = await sql`select c.id, c.person_id, c.exam_id, c.result_code, c.percentage, c.grade_rating, c.result_notified_at, c.marksheet_notified_at, e.name exam_name, e.enterprise_id,
+  const due = await sql`select c.id, c.person_id, c.exam_id, c.result_code, c.percentage, c.grade_rating, c.total_marks, c.result_notified_at, c.marksheet_notified_at, e.name exam_name, e.enterprise_id, e.exam_date,
+      (select meaning from lookup_value where lookup_type = 'EXAM_TYPE' and lookup_code = e.exam_type_code) exam_type,
+      (select sum(es.max_marks) from exam_subject es where es.exam_id = c.exam_id and (es.grade_id is null or es.grade_id = c.current_grade_id)
+        and (es.optional_flag = 'N' or exists (select 1 from exam_candidate_subject x where x.candidate_id = c.id and x.exam_subject_id = es.id))) max_total,
       (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = c.person_id order by effective_start_date desc limit 1) full_name,
       (select meaning from lookup_value where lookup_type = 'EXAM_RESULT' and lookup_code = c.result_code) result_name
     from exam_candidate c join exam e on e.id = c.exam_id
@@ -116,19 +120,20 @@ export async function announceReleases(onlyExamId?: string | number, actor = 'Sc
       ${onlyExamId ? sql`and c.exam_id = ${onlyExamId}` : sql``}`;
   if (!due.length) return 0;
   const vis = await visibility(due.map((c) => String(c.id)));
+  const ev = (c: Row) => ({ person_id: c.person_id, student_name: c.full_name, exam_name: c.exam_name, exam_date: fmtDate(c.exam_date), exam_type: c.exam_type });
   let n = 0;
   for (const c of due) {
     const v = vis.get(String(c.id));
     if (!v) continue;
     const users = await usersOf(c.person_id);
     if (!c.result_notified_at && v.result.visible) {
-      const res = [c.result_name ?? c.result_code, c.percentage !== null ? `${Number(c.percentage)}%` : null, c.grade_rating ? `grade ${c.grade_rating}` : null].filter(Boolean).join(' · ');
-      await notify(sql, c.enterprise_id, users, { category: 'INFO', title: `Result published: ${c.exam_name}`, body: `${c.full_name}: ${res || 'see the result'}`, link: `/portal?s=${c.person_id}`, actor });
+      await notify(sql, c.enterprise_id, users, { category: 'INFO', code: 'EXAM_RESULT', vars: { ...ev(c), result: c.result_name ?? c.result_code, percentage: c.percentage === null ? null : Number(c.percentage),
+        rating: c.grade_rating, total: c.total_marks === null ? null : Number(c.total_marks), max_total: c.max_total === null ? null : Number(c.max_total) }, link: `/portal?s=${c.person_id}`, actor });
       await sql`update exam_candidate set result_notified_at = now() where id = ${c.id}`;
       n++;
     }
     if (!c.marksheet_notified_at && v.marksheet.visible) {
-      await notify(sql, c.enterprise_id, users, { category: 'INFO', title: `Marksheet available: ${c.exam_name}`, body: `${c.full_name}'s marksheet can now be viewed and printed`, link: `/print/my-marksheet/${c.id}`, actor });
+      await notify(sql, c.enterprise_id, users, { category: 'INFO', code: 'EXAM_MARKSHEET', vars: { ...ev(c), result: c.result_name ?? c.result_code }, link: `/print/my-marksheet/${c.id}`, actor });
       await sql`update exam_candidate set marksheet_notified_at = now() where id = ${c.id}`;
       n++;
     }

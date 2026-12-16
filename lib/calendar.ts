@@ -205,16 +205,17 @@ export async function announce(db: Tx | typeof sql, eventId: string, kind: 'NEW'
   const what = holiday ? 'Holiday' : ev.type_name ?? 'Event';
   const days = Math.round((Date.parse(ev.start_date) - Date.parse(todayISO())) / 86400000);
   const name = String(ev.title).toLowerCase() === String(what).toLowerCase() ? ev.title : `${what} – ${ev.title}`;
-  const title = kind === 'CANCELLED' ? `Cancelled: ${name} (${fmtDate(ev.start_date)})`
-    : kind === 'UPDATED' ? `Changed: ${name} (${when(ev)})`
-    : kind === 'REMINDER' ? `${days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}: ${name}`
-    : `${holiday ? 'Holiday declared' : `New ${String(what).toLowerCase()}`}: ${ev.title} – ${when(ev)}`;
-  const body = [when(ev), ev.location ? `at ${ev.location}` : null, `For: ${await targetLabels(ev.id)}`, holiday && kind !== 'CANCELLED' ? 'No classes – attendance is not taken.' : null, ev.description].filter(Boolean).join(' · ');
+  const code = kind === 'CANCELLED' ? 'CAL_CANCELLED' : kind === 'UPDATED' ? 'CAL_UPDATED' : kind === 'REMINDER' ? 'CAL_REMINDER' : holiday ? 'CAL_HOLIDAY' : 'CAL_NEW';
+  const vars = {
+    event_title: ev.title, event_type: what, event_type_lower: String(what).toLowerCase(), name, when: when(ev), date: fmtDate(ev.start_date), location: ev.location,
+    for: await targetLabels(ev.id), holiday_note: holiday && kind !== 'CANCELLED' ? 'No classes – attendance is not taken.' : null, description: ev.description,
+    days_label: days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`,
+  };
   const month = String(ev.start_date).slice(0, 7);
   const skip = (ids: string[]) => ids.filter((id) => id !== String(exceptUserId ?? ''));
   let n = 0;
-  n += await notify(db, ev.enterprise_id, skip(a.staff), { category: 'INFO', title, body, link: `/calendar?m=${month}&e=${ev.id}`, actor });
-  n += await notify(db, ev.enterprise_id, skip([...a.parents, ...a.students].filter((id) => !a.staff.includes(id))), { category: 'INFO', title, body, link: `/portal/calendar?m=${month}&e=${ev.id}`, actor });
+  n += await notify(db, ev.enterprise_id, skip(a.staff), { category: 'INFO', code, vars, link: `/calendar?m=${month}&e=${ev.id}`, actor });
+  n += await notify(db, ev.enterprise_id, skip([...a.parents, ...a.students].filter((id) => !a.staff.includes(id))), { category: 'INFO', code, vars, link: `/portal/calendar?m=${month}&e=${ev.id}`, actor });
   await db`update calendar_event set notified_count = notified_count + ${n}, last_notified_at = now() where id = ${ev.id}`;
   return n;
 }

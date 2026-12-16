@@ -135,10 +135,14 @@ export async function publishBatch(u: SessionUser, batchId: string) {
   if (missing.length) throw new Error(`${missing.length} card(s) still need the required remarks (${remarkSecs.map((s) => s.title).join(', ')})`);
   for (const c of cards) await sql`update progress_card set snapshot = ${(await buildCard(b, c)) as any} where id = ${c.id}`;
   await sql`update progress_card_batch set status_code = 'PUBLISHED', published_by = ${u.username}, published_at = now() where id = ${batchId}`;
-  const ids = cards.map((c) => String(c.person_id));
-  const users = await sql`select distinct ua.id from user_account ua where ua.active_flag = 'Y' and (ua.person_id in ${sql(ids)}
-    or exists (select 1 from user_student_access x where x.user_id = ua.id and x.person_id in ${sql(ids)}))
-    and exists (select 1 from user_role r where r.user_id = ua.id and r.role_code in ('PARENT', 'STUDENT'))`;
-  const n = await notify(sql, u.enterpriseId, users.map((r) => String(r.id)), { category: 'INFO', title: `Progress card published: ${b.title}`, body: 'Open the portal to see it.', link: '/portal/progress', actor: u.displayName });
+  // one message per student (so it can name the student), to the student's and their parents' logins
+  let n = 0;
+  for (const c of cards) {
+    const users = await sql`select distinct ua.id from user_account ua where ua.active_flag = 'Y' and (ua.person_id = ${c.person_id}
+      or exists (select 1 from user_student_access x where x.user_id = ua.id and x.person_id = ${c.person_id}))
+      and exists (select 1 from user_role r where r.user_id = ua.id and r.role_code in ('PARENT', 'STUDENT'))`;
+    n += await notify(sql, u.enterpriseId, users.map((r) => String(r.id)), { category: 'INFO', code: 'PROGRESS_CARD',
+      vars: { person_id: c.person_id, card_title: b.title, period: `${fmtDate(b.period_from)} – ${fmtDate(b.period_to)}` }, link: '/portal/progress', actor: u.displayName });
+  }
   return { cards: cards.length, told: n };
 }
