@@ -24,6 +24,8 @@ const cal = [
   F('when', 'Dates & time', '14/01/2027 to 16/01/2027'), F('date', 'Start date', '14/01/2027'), F('location', 'Place', 'Main hall'), F('for', 'Who it is for', 'Whole school'),
   F('holiday_note', 'Holiday note', 'No classes – attendance is not taken.'), F('description', 'Description', 'Enjoy the festival'),
 ];
+const cmp = [F('competition_name', 'Competition', 'Inter-School Silambam Meet'), F('start_date', 'Date', '10/01/2027'), F('venue', 'Venue', 'Madurai Stadium'),
+  F('categories', 'Categories', 'Boys – Below 10, Girls – Below 10'), F('registration_close', 'Registrations close', '05/01/2027'), F('sport', 'Sport', 'Silambam')];
 const appr = [F('request_title', 'Request title', 'Leave request – Ravi'), F('summary', 'Request summary', '2 days from 20/12/2026'), F('requested_by', 'Requested by', 'Ravi')];
 const item = [F('request_number', 'Request no.', 'IP-0012'), F('request_type', 'Request type', 'Item Pass'), F('staff_name', 'Staff member', 'Ravi'), F('items', 'Items', 'Stick x 2'), F('to_date', 'Due back on', '20/12/2026')];
 
@@ -41,6 +43,13 @@ export const NOTIFICATIONS: NDef[] = [
     body: '{{students}} student(s) · {{passed}} passed · {{failed}} failed · published by {{actor}}', fields: [...exam, F('students', 'Students', '24'), F('passed', 'Passed', '22'), F('failed', 'Failed', '2')] },
   { code: 'PROGRESS_CARD', module: 'Exams', label: 'Progress card published', to: 'Parents & students', student: true, title: 'Progress card published: {{card_title}}',
     body: 'Open the portal to see it.', fields: [F('card_title', 'Card title', 'Term 1 Progress Card'), F('period', 'Period', '01/06/2026 – 30/11/2026')] },
+  // ---------------- competitions
+  { code: 'CMP_PUBLISHED_STAFF', module: 'Competitions', label: 'Competition published – register students', to: 'Masters (class incharges) & arena staff', title: 'New competition: {{competition_name}} – register your students',
+    body: '{{start_date}} · {{venue}} · Categories: {{categories}} · Registrations close on {{registration_close}}', fields: cmp },
+  { code: 'CMP_PUBLISHED_STUDENT', module: 'Competitions', label: 'Competition published (to students / parents)', to: 'Students who can enter & parents', student: true, title: '{{competition_name}} on {{start_date}}',
+    body: 'You can take part in: {{categories}} · Ask your master to register you before {{registration_close}}', fields: cmp },
+  { code: 'CMP_REGISTERED', module: 'Competitions', label: 'Student registered', to: 'Student & parents', student: true, title: '{{student_name}} registered for {{competition_name}}',
+    body: 'Category: {{category}} · {{start_date}} · Fee: {{fee}}', fields: [...cmp, F('category', 'Category', 'Boys – Below 10'), F('fee', 'Fee', '₹300')] },
   // ---------------- calendar
   { code: 'CAL_HOLIDAY', module: 'Calendar', label: 'Holiday declared', to: 'Staff, students & parents it is for', title: 'Holiday declared: {{event_title}} – {{when}}',
     body: '{{when}} · at {{location}} · For: {{for}} · {{holiday_note}} · {{description}}', fields: cal },
