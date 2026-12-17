@@ -48,9 +48,9 @@ export async function entriesOf(ccId: string) {
 }
 
 /** Entrants who fight (sparring): everyone, except those who chose skills only (option based, choose one way). */
-export const fights = (d: Day, e: Row) => d.process === 'SPARRING' || d.process === 'SKILL_SPARRING' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SPARRING'));
+export const fights = (d: Day, _e?: Row) => d.process === 'SPARRING' || d.process === 'SKILL_SPARRING' || d.process === 'OPTION';
 /** Entrants evaluated on skills. */
-export const showsSkill = (d: Day, e: Row) => d.process === 'SKILL' || d.process === 'SKILL_SPARRING' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SKILL'));
+export const showsSkill = (d: Day, _e?: Row) => d.process === 'SKILL' || d.process === 'SKILL_SPARRING';
 
 /** Order stage 1 by the draw method: slot numbers, random, registration order. */
 function drawOrder(d: Day, list: Row[]) {

@@ -288,17 +288,10 @@ export async function registerStudents(id: string, ccId: string, fd: FormData) {
         if (!s) throw new Error('You can register only your own students');
         const e = eligible(rules, s.facts, describe);
         if (!e.ok) throw new Error(`${s.row.full_name} cannot enter ${k.name}: ${e.why.join('; ')}`);
-        // how they compete (option based) and which skill(s)
-        let method: string | null = null, skills: string[] = [];
-        if (k.process_code === 'OPTION' && cfg) {
-          method = cfg.combine.mode === 'CHOOSE' ? (o[`method_${pid}`] === 'SPARRING' ? 'SPARRING' : 'SKILL') : null;
-          skills = fd.getAll(`skills_${pid}`).map(String).filter((x) => cfg.skills.some((sk) => sk.key === x));
-          if ((method === 'SKILL' || cfg.combine.mode === 'SEQUENCE') && !skills.length) throw new Error(`${s.row.full_name}: choose the skill(s) to show`);
-          if (!cfg.combine.multiple_skills && skills.length > 1) throw new Error(`${s.row.full_name}: only one skill may be chosen`);
-          if (method === 'SPARRING') skills = [];
-        }
+        // option based: the competing method is chosen in the arena, at each bout – nothing to choose here
+        const method: string | null = null, skills: string[] = [];
         // fixtures made: a late entry can only compete on skills (option based – choose one way: skills)
-        if (cs.fixtures && !(k.process_code === 'SKILL' || (k.process_code === 'OPTION' && cfg?.combine.mode === 'CHOOSE' && method === 'SKILL')))
+        if (cs.fixtures && k.process_code !== 'SKILL')
           throw new Error(`${s.row.full_name}: ${cs.why}`);
         const [dup] = await tx`select e.id from cmp_entry e where e.comp_category_id = ${ccId} and e.person_id = ${pid} and e.status_code <> 'WITHDRAWN'`;
         if (dup) continue;

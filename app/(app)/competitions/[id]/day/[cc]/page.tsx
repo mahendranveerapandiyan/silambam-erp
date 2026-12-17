@@ -38,12 +38,13 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
   const marks = await skillMarks(d, skillers.map((e) => String(e.id)));
   const totalLabel = d.cfg?.skill_total === 'AVERAGE' ? 'Average' : 'Total';
 
+  const meth = (m: string[] | null) => (m?.length ? <div className="text-xs font-normal text-slate-500">{m.map((x) => skillMeta.find((s) => s.key === x)?.name ?? x).join(' + ')}</div> : null);
   const BoutRow = ({ b }: { b: (typeof bouts)[number] }) => (
     <tr data-bout={b.id}>
       <td className="text-xs text-slate-500">#{b.bout_no}</td>
-      <td className={String(b.winner_entry_id) === String(b.red_entry_id) ? 'font-bold' : ''}><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[0].hex }} />{name(b.red_entry_id)} <span className="text-xs text-slate-400">{slot(b.red_entry_id) ? `#${slot(b.red_entry_id)}` : ''}</span></td>
+      <td className={String(b.winner_entry_id) === String(b.red_entry_id) ? 'font-bold' : ''}><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[0].hex }} />{name(b.red_entry_id)} <span className="text-xs text-slate-400">{slot(b.red_entry_id) ? `#${slot(b.red_entry_id)}` : ''}</span>{meth(b.red_methods)}</td>
       <td className="text-center">{b.bye_flag === 'Y' ? <Badge color="gray">Bye</Badge> : b.status_code === 'DONE' ? <b>{Number(b.red_total)} : {Number(b.blue_total)}</b> : b.status_code === 'LIVE' ? <><span className="tabular-nums">{Number(b.red_total ?? 0)} : {Number(b.blue_total ?? 0)}</span> <Badge color="amber">live</Badge></> : 'v'}</td>
-      <td className={String(b.winner_entry_id) === String(b.blue_entry_id) ? 'font-bold' : ''}>{b.blue_entry_id ? <><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[1].hex }} />{name(b.blue_entry_id)} <span className="text-xs text-slate-400">{slot(b.blue_entry_id) ? `#${slot(b.blue_entry_id)}` : ''}</span></> : '—'}</td>
+      <td className={String(b.winner_entry_id) === String(b.blue_entry_id) ? 'font-bold' : ''}>{b.blue_entry_id ? <><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[1].hex }} />{name(b.blue_entry_id)} <span className="text-xs text-slate-400">{slot(b.blue_entry_id) ? `#${slot(b.blue_entry_id)}` : ''}</span>{meth(b.blue_methods)}</> : '—'}</td>
       <td className="text-sm">{b.bye_flag === 'Y' ? 'goes through' : b.status_code === 'LIVE' ? <span className="text-slate-500">in progress</span> : b.draw_flag === 'Y' ? 'Draw' : b.winner_entry_id ? <>{name(b.winner_entry_id)}{b.decided_by === 'DISQUALIFICATION' ? ' (DQ)' : b.decided_by === 'TIE_BREAK' ? ` (${String(b.tie_break_code ?? '').toLowerCase()})` : ''}</> : ''}</td>
       <td>{b.bye_flag !== 'Y' && scorer && <Link className={`btn btn-sm ${b.status_code === 'DONE' ? '' : 'btn-primary'}`} href={`/competitions/${id}/bout/${b.id}`}>{b.status_code === 'DONE' ? 'View / correct' : b.status_code === 'LIVE' ? 'Continue' : 'Score'}</Link>}</td>
     </tr>
@@ -68,7 +69,7 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
               <td>{scorer && !started ? <input name={`slot_${e.id}`} type="number" min={1} defaultValue={e.slot_no ?? ''} className="input !py-1" /> : e.slot_no ?? '—'}</td>
               {d.k.bye === 'TOP_SEED' && <td>{scorer && !started ? <input name={`seed_${e.id}`} type="number" min={1} defaultValue={e.seed_no ?? ''} className="input !py-1" /> : e.seed_no ?? '—'}</td>}
               <td className="font-medium">{e.name}<div className="text-xs text-slate-500">{e.team_name ? [e.members, e.sub_name && `SUB: ${e.sub_name}`].filter(Boolean).join(' · ') : e.assignment_number}</div></td>
-              <td className="text-sm">{[fights(d, e) && 'Sparring', showsSkill(d, e) && (e.skills?.length ? e.skills.map((s: string) => skillMeta.find((x) => x.key === s)?.name ?? s).join(', ') : 'Skills')].filter(Boolean).join(' + ')}</td>
+              <td className="text-sm">{d.process === 'OPTION' ? <span className="text-slate-500">chosen in the arena, at each bout</span> : [fights(d, e) && 'Sparring', showsSkill(d, e) && (e.skills?.length ? e.skills.map((s: string) => skillMeta.find((x) => x.key === s)?.name ?? s).join(', ') : 'Skills')].filter(Boolean).join(' + ')}</td>
               {skillers.length > 0 && <>
                 {shownSkills.map((sk) => { const takes = showsSkill(d, e) && (!e.skills?.length || e.skills.includes(sk.key)); const m = marks.get(String(e.id))?.[sk.key];
                   return <td key={sk.key} className="text-right tabular-nums" data-skill-mark={sk.name}>{!takes ? <span className="text-slate-300">·</span> : m === null || m === undefined ? <span className="text-slate-400">—</span> : m}</td>; })}

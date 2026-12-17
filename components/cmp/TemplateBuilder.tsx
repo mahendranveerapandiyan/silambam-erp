@@ -134,23 +134,17 @@ export function TemplateBuilder({ process, initial, tieBreaks }: { process: stri
 
       {process === 'OPTION' && (
         <div className="card" data-combine>
-          <h2 className="h2 mb-1">How participants compete</h2>
-          <div className="grid gap-3 text-sm sm:grid-cols-2">
-            <label className="flex items-start gap-2"><input type="radio" name="_mode" checked={cb.mode === 'CHOOSE'} onChange={() => setCb({ mode: 'CHOOSE' })} />
-              <span><b>Choose one way</b> – each participant competes either on skill(s) or in sparring, chosen at registration.</span></label>
-            <label className="flex items-start gap-2"><input type="radio" name="_mode" checked={cb.mode === 'SEQUENCE'} onChange={() => setCb({ mode: 'SEQUENCE' })} />
-              <span><b>Both, one after the other</b> – e.g. War Silambam first, then the fight; the first score is carried into the second.</span></label>
+          <h2 className="h2 mb-1">Competing method – chosen in the arena</h2>
+          <p className="mb-2 text-sm text-slate-500">Fixtures are made first. At each bout every player (or team) chooses the skill they will show; it is scored on the bout sheet with the sections above, and added to their fight.</p>
+          <div className="grid gap-2 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={cb.mode === 'CHOOSE'} onChange={(e) => setCb({ mode: e.target.checked ? 'CHOOSE' : 'SEQUENCE' })} /> A player may choose <b>sparring only</b> (no skill)</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={cb.multiple_skills} onChange={(e) => setCb({ multiple_skills: e.target.checked })} /> A player may choose more than one skill</label>
           </div>
-          <label className="mt-2 flex items-center gap-1 text-sm"><input type="checkbox" checked={cb.multiple_skills} onChange={(e) => setCb({ multiple_skills: e.target.checked })} /> A participant may choose more than one skill</label>
-          {cb.mode === 'SEQUENCE' && (
-            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-              <label>Comes first<select className="input" value={cb.first} onChange={(e) => setCb({ first: e.target.value as 'SKILL' | 'SPARRING' })}><option value="SKILL">Skill(s), then sparring</option><option value="SPARRING">Sparring, then skill(s)</option></select></label>
-              <label>First score in the second process<select className="input" value={cb.carry} onChange={(e) => setCb({ carry: e.target.value as 'ADD' | 'FACTOR' | 'NONE' })}>
-                <option value="ADD">Added as it is (e.g. 15 → +15)</option><option value="FACTOR">Added × a factor</option><option value="NONE">Not carried (separate)</option></select></label>
-              {cb.carry === 'FACTOR' && <label>Factor<Num v={cb.factor} step={0.05} min={0} on={(v) => setCb({ factor: v })} /></label>}
-              <p className="text-xs text-slate-500 sm:col-span-3">Example: a War Silambam score of {cb.carry === 'NONE' ? '15 is kept separate' : `15 starts the fight with ${cb.carry === 'FACTOR' ? Math.round(15 * cb.factor * 100) / 100 : 15} point(s)`}.</p>
-            </div>
-          )}
+          <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+            <label>The skill score in the bout<select className="input" value={cb.carry} onChange={(e) => setCb({ carry: e.target.value as 'ADD' | 'FACTOR' | 'NONE' })}>
+              <option value="ADD">Added as it is (e.g. 8 → +8)</option><option value="FACTOR">Added × a factor</option><option value="NONE">Not added (shown only)</option></select></label>
+            {cb.carry === 'FACTOR' && <label>Factor<Num v={cb.factor} step={0.05} min={0} on={(v) => setCb({ factor: v })} /></label>}
+          </div>
         </div>
       )}
     </div>

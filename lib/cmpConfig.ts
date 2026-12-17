@@ -11,13 +11,13 @@
 export const PROCESSES: [string, string, string][] = [
   ['SKILL', 'Individual Skills Based', 'Like an exam: each skill (Adimurai, War Silambam, Decoration …) is evaluated on its sections; the highest total wins.'],
   ['SPARRING', 'Sparring Based', 'Two participants fight head to head in timed rounds (like karate); points minus negative marks; ties go to extra rounds, then the tie-break.'],
-  ['OPTION', 'Option Based', 'Each participant chooses how they compete: skill(s) or sparring – or both in sequence, with the skill score carried into the fight.'],
+  ['OPTION', 'Option Based', 'Fixtures are made first; at each bout, in the arena, every player (or team) chooses their competing method – the skill they show (e.g. War Silambam) – which is scored on the bout sheet and added to the fight.'],
   ['SKILL_SPARRING', 'Individual and Sparring Based', 'Combined: every participant first performs their individual skills; when that is over the fixtures are made by slot number and they spar – their individual score opens each bout as the “Individual Score”.'],
 ];
 
 /** Is the skill score carried into the fights (as the opening Individual Score)? */
-export const carriesSkill = (process: string, c: TemplateConfig | null | undefined) =>
-  !!c && (process === 'SKILL_SPARRING' || (process === 'OPTION' && c.combine.mode === 'SEQUENCE' && c.combine.first === 'SKILL'));
+export const carriesSkill = (process: string, c: TemplateConfig | null | undefined) => !!c && process === 'SKILL_SPARRING';
+// option based: the competing method is chosen by each player in the arena at every bout, and scored on the bout sheet
 export const processLabel = (k: string) => PROCESSES.find((p) => p[0] === k)?.[1] ?? k;
 
 export const BYE_SYSTEMS: [string, string, string][] = [

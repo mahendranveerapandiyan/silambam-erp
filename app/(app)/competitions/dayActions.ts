@@ -150,7 +150,24 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
     const o = formObj(fd);
     const ents = new Map((await sql`select id, skill_score, team_id from cmp_entry where id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
     const seq = carriesSkill(d.process, d.cfg);
-    const carry = (eid: string) => (seq ? carried(d.cfg!.combine, ents.get(eid)?.skill_score === null ? null : Number(ents.get(eid)?.skill_score)) : 0);
+    // option based: each side's competing method is chosen in the arena and its skill(s) scored on this sheet
+    const opt = d.process === 'OPTION' ? optionSkills(d, fd, o) : null;
+    if (opt && o.announce === '1') {
+      for (const side of ['RED', 'BLUE'] as const) {
+        const x = opt[side];
+        if (!x.methods.length && d.cfg!.combine.mode !== 'CHOOSE') throw new Error(`${side === 'RED' ? sp.colors[0].name : sp.colors[1].name}: choose the competing method (the skill shown) first`);
+        if (x.methods.length && x.total === null) throw new Error(`${side === 'RED' ? sp.colors[0].name : sp.colors[1].name}: score every section of ${x.methods.map((m) => d.cfg!.skills.find((s) => s.key === m)?.name).join(', ')} first`);
+      }
+    }
+    const carry = (eid: string) => opt ? (d.cfg!.combine.carry === 'NONE' ? 0 : carried(d.cfg!.combine, opt[eid === String(b.red_entry_id) ? 'RED' : 'BLUE'].total))
+      : seq ? carried(d.cfg!.combine, ents.get(eid)?.skill_score === null ? null : Number(ents.get(eid)?.skill_score)) : 0;
+    const saveOpt = async (tx: any) => {
+      if (!opt) return;
+      await tx`delete from cmp_bout_skill where bout_id = ${boutId}`;
+      for (const side of ['RED', 'BLUE'] as const) for (const r of opt[side].rows)
+        await tx`insert into cmp_bout_skill (bout_id, side, skill_key, section_key, score, negative, negative_reason) values (${boutId}, ${side}, ${r.skill}, ${r.section}, ${r.score}, ${r.negative}, ${r.reason})`;
+      await tx`update cmp_bout set red_methods = ${opt.RED.methods}, blue_methods = ${opt.BLUE.methods}, red_skill = ${opt.RED.total}, blue_skill = ${opt.BLUE.total} where id = ${boutId}`;
+    };
     const subAllowed = sp.allow_sub && d.k.competition_type === 'TEAM';
     const sides = [['RED', String(b.red_entry_id)], ['BLUE', String(b.blue_entry_id)]] as const;
     const totals: Record<string, { regular: number; byExtra: number[]; negatives: number; warnings: number }> = {};
@@ -188,6 +205,7 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
       await sql.begin(async (tx) => {
         await tx`delete from cmp_bout_score where bout_id = ${boutId}`;
         for (const r of rowsToSave) await tx`insert into cmp_bout_score (bout_id, side, round_key, sub_flag, points, negative, negative_reason, warnings) values (${boutId}, ${r.side}, ${r.round}, ${r.sub}, ${r.points}, ${r.negative}, ${r.reason}, ${r.warnings})`;
+        await saveOpt(tx);
         await tx`update cmp_bout set status_code = 'LIVE', red_total = ${rt}, blue_total = ${bt}, winner_entry_id = null, draw_flag = 'N', decided_by = null, tie_break_code = null,
           disqualified_entry_id = ${dq ? (dq === 'RED' ? b.red_entry_id : b.blue_entry_id) : null}, disqualify_reason = ${dq ? dqReason : null}, started_at = coalesce(started_at, now()), scored_by = ${u.username}, scored_at = now() where id = ${boutId}`;
         await tx`update cmp_entry set status_code = 'REGISTERED' where id in ${tx([b.red_entry_id, b.blue_entry_id])} and status_code in ('ELIMINATED', 'DISQUALIFIED')`;
@@ -225,6 +243,7 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
     await sql.begin(async (tx) => {
       await tx`delete from cmp_bout_score where bout_id = ${boutId}`;
       for (const r of rowsToSave) await tx`insert into cmp_bout_score (bout_id, side, round_key, sub_flag, points, negative, negative_reason, warnings) values (${boutId}, ${r.side}, ${r.round}, ${r.sub}, ${r.points}, ${r.negative}, ${r.reason}, ${r.warnings})`;
+      await saveOpt(tx);
       await tx`update cmp_bout set status_code = 'DONE', red_total = ${redTotal}, blue_total = ${blueTotal}, winner_entry_id = ${winId}, draw_flag = ${draw ? 'Y' : 'N'}, decided_by = ${decided}, tie_break_code = ${tie},
         disqualified_entry_id = ${dq ? (dq === 'RED' ? b.red_entry_id : b.blue_entry_id) : null}, disqualify_reason = ${dq ? dqReason : null}, scored_by = ${u.username}, scored_at = now() where id = ${boutId}`;
       // knockout: the loser is out (a correction can bring them back)
@@ -250,4 +269,36 @@ export async function resetFixtures(ccId: string, fd: FormData) {
     });
     return { to: dayUrl(d), msg: `${d.k.name}: fixtures and results deleted – slot numbers can be changed and the fixtures made again.` };
   });
+}
+
+/** Option based: read each side's chosen skill(s) and their section scores from the bout sheet; work out the skill score. */
+function optionSkills(d: Day, fd: FormData, o: Record<string, string | null>) {
+  const cfg = d.cfg!;
+  const out = {} as Record<'RED' | 'BLUE', { methods: string[]; total: number | null; rows: { skill: string; section: string; score: number | null; negative: number | null; reason: string | null }[] }>;
+  for (const side of ['RED', 'BLUE'] as const) {
+    let methods = fd.getAll(`m_${side}`).map(String).filter((m) => cfg.skills.some((s) => s.key === m));
+    if (!cfg.combine.multiple_skills) methods = methods.slice(0, 1);
+    const rows: { skill: string; section: string; score: number | null; negative: number | null; reason: string | null }[] = [];
+    const marks: number[] = []; let complete = true;
+    for (const key of methods) {
+      const s = cfg.skills.find((x) => x.key === key)!;
+      const scores: Record<string, number | null> = {};
+      for (const x of s.sections) {
+        const raw = o[`bs_${side}_${key}_${x.key}`];
+        const v = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+        if (v !== null && (!Number.isFinite(v) || (x.input === 'RANGE' && (v < x.min || v > x.max)) || (x.input === 'LOV' && !x.values.some((lv) => lv.value === v))))
+          throw new Error(`${side} – ${s.name} › ${x.name}: ${x.input === 'RANGE' ? `between ${x.min} and ${x.max}` : 'choose from the list'}`);
+        scores[x.key] = v;
+        rows.push({ skill: key, section: x.key, score: v, negative: null, reason: null });
+      }
+      const neg = o[`bn_${side}_${key}`] ? Number(o[`bn_${side}_${key}`]) : 0, reason = o[`bnr_${side}_${key}`] || null;
+      if (s.negative.enabled && neg && (neg < s.negative.min || neg > s.negative.max)) throw new Error(`${side} – ${s.name}: negative marks between ${s.negative.min} and ${s.negative.max}`);
+      if (s.negative.enabled && neg > 0 && s.negative.reason_required && !reason) throw new Error(`${side} – ${s.name}: choose the reason for the negative marks`);
+      rows.push({ skill: key, section: '_neg', score: null, negative: s.negative.enabled ? neg : null, reason });
+      const m = skillMark(s, scores, neg);
+      if (m === null) complete = false; else marks.push(m);
+    }
+    out[side] = { methods, total: methods.length && complete ? skillTotal(cfg, marks) : methods.length ? null : 0, rows };
+  }
+  return out;
 }

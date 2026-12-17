@@ -29,7 +29,7 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
   const pool = await registrableStudents(u, c);
   const mine = new Set(pool.map((s) => String(s.row.person_id)));
   const cfg = k.template_config ? sanitizeConfig(k.template_config, k.process_code) : null;
-  const pickSkills = k.process_code === 'OPTION' && cfg;
+  const pickSkills = false as false | typeof cfg; // option based: the method is chosen in the arena, at each bout
   const rules = (await sql`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
   const describe = await ruleNamer(u.enterpriseId);
   const taken = new Set(entries.map((e) => String(e.person_id)));

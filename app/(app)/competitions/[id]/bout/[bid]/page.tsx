@@ -36,6 +36,12 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
       photo: x?.has_photo ? `/api/photo/${x.person_id}` : null, teamName: x?.team_name ?? null, teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
   };
   const scores = await sql`select * from cmp_bout_score where bout_id = ${bid}`;
+  const bsk = d.process === 'OPTION' ? await sql`select * from cmp_bout_skill where bout_id = ${bid}` : [];
+  const option = d.process === 'OPTION' ? {
+    skills: d.cfg.skills, combine: d.cfg.combine, total: d.cfg.skill_total, methods: { RED: (b.red_methods ?? []) as string[], BLUE: (b.blue_methods ?? []) as string[] },
+    scores: Object.fromEntries(bsk.filter((r) => r.section_key !== '_neg' && r.score !== null).map((r) => [`${r.side}_${r.skill_key}_${r.section_key}`, String(Number(r.score))])),
+    neg: Object.fromEntries(bsk.filter((r) => r.section_key === '_neg').map((r) => [`${r.side}_${r.skill_key}`, { neg: r.negative === null ? '' : String(Number(r.negative)), reason: r.negative_reason ?? '' }])),
+  } : null;
   const initial = Object.fromEntries(scores.map((r) => [`${r.side}_${r.round_key}_${r.sub_flag}`, {
     points: r.points === null ? '' : String(Number(r.points)), negative: r.negative === null ? '' : String(Number(r.negative)), reason: r.negative_reason ?? '', warnings: r.warnings === null ? '' : String(r.warnings),
   }]));
@@ -55,7 +61,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
         <BoutSheet sides={[side('RED', b.red_entry_id, sp.colors[0]), side('BLUE', b.blue_entry_id, sp.colors[1])]} rounds={sp.rounds} allowSub={sp.allow_sub && d.k.competition_type === 'TEAM'}
           negative={sp.negative} warnings={sp.warnings} initial={initial} dq={b.disqualified_entry_id ? (String(b.disqualified_entry_id) === String(b.red_entry_id) ? 'RED' : 'BLUE') : ''} dqReasonInit={b.disqualify_reason ?? ''}
           tieInit={b.decided_by === 'TIE_BREAK' ? winnerSide : ''} tieMethodInit={b.tie_break_code ?? ''} negReasons={await L('CMP_NEGATIVE_REASON')} dqReasons={await L('CMP_DISQUALIFY_REASON')}
-          tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer}
+          tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer} option={option}
           announced={b.status_code === 'DONE' ? (b.draw_flag === 'Y' ? `Draw ${Number(b.red_total)} : ${Number(b.blue_total)}` : `${ents.get(String(b.winner_entry_id))?.name ?? '?'} (${Number(b.red_total)} : ${Number(b.blue_total)})`) : null} />
       </form>
     </div>
