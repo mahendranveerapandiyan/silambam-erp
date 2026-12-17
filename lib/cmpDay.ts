@@ -2,7 +2,7 @@ import 'server-only';
 import { sql, type Row } from './db';
 import { can, type SessionUser } from './auth';
 import { proposeBye, pairRound } from './tournament';
-import { sanitizeConfig, type TemplateConfig } from './cmpConfig';
+import { sanitizeConfig, skillMark, type TemplateConfig } from './cmpConfig';
 
 /*
  * Competition day for one category: stages (from the tournament type), entrants of each stage in order,
@@ -235,4 +235,24 @@ export async function finishCategory(d: Day) {
     if (!left.n) await tx`update cmp_competition set status_code = 'COMPLETED' where id = ${d.k.competition_id}`;
   });
   return pos.size;
+}
+
+/** Each participant's mark per skill (from the saved section scores), for the lists and the score sheet. */
+export async function skillMarks(d: Day, entryIds: string[]) {
+  const out = new Map<string, Record<string, number | null>>();
+  if (!d.cfg || !entryIds.length) return out;
+  const rows = await sql`select entry_id, skill_key, section_key, score, negative from cmp_skill_score where entry_id in ${sql(entryIds)}`;
+  for (const id of entryIds) {
+    const mine = rows.filter((r) => String(r.entry_id) === id);
+    const m: Record<string, number | null> = {};
+    for (const s of d.cfg.skills) {
+      const got = mine.filter((r) => r.skill_key === s.key);
+      if (!got.length) continue;
+      const scores = Object.fromEntries(got.filter((r) => r.section_key !== '_neg').map((r) => [r.section_key, r.score === null ? null : Number(r.score)]));
+      const neg = got.find((r) => r.section_key === '_neg')?.negative;
+      m[s.key] = skillMark(s, scores, neg === null || neg === undefined ? 0 : Number(neg));
+    }
+    out.set(id, m);
+  }
+  return out;
 }

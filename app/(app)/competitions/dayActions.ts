@@ -4,7 +4,7 @@ import { requireUser, can, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { notify } from '@/lib/notifications';
 import { categoryDay, canScore, entriesOf, startStage, makeRound, closeStage, finishCategory, showsSkill, type Day } from '@/lib/cmpDay';
-import { skillMark, carried } from '@/lib/cmpConfig';
+import { skillMark, skillTotal, carried } from '@/lib/cmpConfig';
 
 const dayUrl = (d: Day) => `/competitions/${d.k.competition_id}/day/${d.k.id}`;
 
@@ -101,7 +101,7 @@ export async function saveSkillSheet(ccId: string, entryId: string, fd: FormData
     if (Number(d.k.current_stage) > 1 && d.k.status_code === 'COMPLETED') throw new Error('The category is complete');
     const skills = d.cfg.skills.filter((s) => !e.skills?.length || e.skills.includes(s.key));
     const o = formObj(fd);
-    let total = 0, complete = true;
+    const marks: number[] = []; let complete = true;
     await sql.begin(async (tx) => {
       for (const s of skills) {
         const scores: Record<string, number | null> = {};
@@ -125,11 +125,12 @@ export async function saveSkillSheet(ccId: string, entryId: string, fd: FormData
         await tx`insert into cmp_skill_score (entry_id, skill_key, section_key, negative, negative_reason, time_taken_sec, entered_by) values (${entryId}, ${s.key}, '_neg', ${s.negative.enabled ? neg : null}, ${reason}, ${time}, ${u.username})
           on conflict (entry_id, stage_no, skill_key, section_key) do update set negative = excluded.negative, negative_reason = excluded.negative_reason, time_taken_sec = excluded.time_taken_sec, entered_by = excluded.entered_by, entered_at = now()`;
         const m = skillMark(s, scores, neg);
-        if (m === null) complete = false; else total += m;
+        if (m === null) complete = false; else marks.push(m);
       }
-      await tx`update cmp_entry set skill_score = ${complete ? Math.round(total * 100) / 100 : null}, skill_done_flag = ${complete ? 'Y' : 'N'} where id = ${entryId}`;
+      await tx`update cmp_entry set skill_score = ${complete ? skillTotal(d.cfg!, marks) : null}, skill_done_flag = ${complete ? 'Y' : 'N'} where id = ${entryId}`;
     });
-    return { to: dayUrl(d), msg: complete ? `Saved – skill score ${Math.round(total * 100) / 100}.` : 'Saved – some sections are still empty.' };
+    const total = skillTotal(d.cfg!, marks);
+    return { to: dayUrl(d), msg: complete ? `Saved – skill score ${total} (${d.cfg!.skill_total === 'AVERAGE' ? 'average' : 'sum'} of ${marks.length} skill${marks.length === 1 ? '' : 's'}).` : `Saved – some sections are still empty${marks.length ? ` (${marks.length} of ${skills.length} skills complete)` : ''}.` };
   });
 }
 

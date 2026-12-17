@@ -39,7 +39,10 @@ export function TemplateBuilder({ process, initial, tieBreaks }: { process: stri
         <div className="card" data-skills>
           <div className="mb-2 flex items-center justify-between"><h2 className="h2">Skills</h2>
             <button type="button" className="btn btn-sm" onClick={() => setC((x) => ({ ...x, skills: [...x.skills, { key: key('sk'), name: 'New skill', time_sec: 120, max_marks: 10, sections: [{ key: key('s'), name: 'Technique', input: 'RANGE', min: 0, max: 10, weight: 100, values: [] }], negative: { enabled: false, min: 0, max: 0, reason_required: false } }] }))}>+ Skill</button></div>
-          <p className="mb-3 text-sm text-slate-500">Each skill is marked out of its maximum from its sections (weighted, like an exam evaluation template). Negative marks are deducted from the skill.</p>
+          <p className="mb-2 text-sm text-slate-500">Each skill is marked out of its maximum from its sections (weighted, like an exam evaluation template). Negative marks are deducted from the skill.</p>
+          <label className="mb-3 flex items-center gap-2 text-sm" data-skill-total>Skill score of a participant =
+            <select className="input !w-auto !py-1" value={c.skill_total} onChange={(e) => setC((x) => ({ ...x, skill_total: e.target.value === 'AVERAGE' ? 'AVERAGE' : 'SUM' }))}>
+              <option value="SUM">Sum (total) of the skills</option><option value="AVERAGE">Average of the skills</option></select></label>
           <div className="space-y-4">{c.skills.map((s, i) => (
             <div key={s.key} className="rounded-lg border border-slate-200 p-3" data-skill={s.name}>
               <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">

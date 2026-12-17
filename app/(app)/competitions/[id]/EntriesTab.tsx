@@ -1,7 +1,7 @@
 import type { SessionUser } from '@/lib/auth';
 import { sql, type Row } from '@/lib/db';
 import { money } from '@/lib/util';
-import { compCategories, registrableStudents, registrationState, eligible, ruleNamer, managesAll } from '@/lib/cmpCompetition';
+import { compCategories, registrableStudents, registrationState, categoryOpen, eligible, ruleNamer, managesAll } from '@/lib/cmpCompetition';
 import { sanitizeConfig } from '@/lib/cmpConfig';
 import type { Rule } from '@/lib/tournament';
 import { Back, Badge, Empty } from '@/components/ui';
@@ -14,7 +14,9 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
   const cats = await compCategories(c);
   const k = cats.find((x) => String(x.id) === cat) ?? cats[0];
   if (!k) return <div className="card"><Empty>No categories.</Empty></div>;
-  const st = registrationState(u, c);
+  const st0 = registrationState(u, c);
+  const cs = await categoryOpen(k);
+  const st = cs.open ? st0 : { open: false, why: cs.why };
   const all = managesAll(u);
   const entries = await sql`select e.*, a.assignment_number,
       (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1) full_name,
@@ -43,6 +45,8 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
       <div className="card text-sm">
         <b>{k.name}</b> · {k.template_name ?? '—'} · {k.type_name ?? '—'} · fee {k.fee ? money(k.fee) : 'none'}
         {!st.open && <div className="mt-1 text-amber-700">{st.why}</div>}
+        {st.open && cs.fixtures && <div className="mt-1 text-amber-700">{cs.why}.</div>}
+        {st.open && !cs.fixtures && c.status_code === 'IN_PROGRESS' && <div className="mt-1 text-slate-600">The competition has started – late entries are still accepted until this category&apos;s fixtures are made.</div>}
         {!all && <div className="mt-1 text-slate-500">You see and register only your own students.</div>}
       </div>
 
@@ -85,7 +89,7 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
         </form>
       )}
 
-      {st.open && k.competition_type === 'TEAM' && (
+      {st.open && !cs.fixtures && k.competition_type === 'TEAM' && (
         <form action={registerTeam.bind(null, id, String(k.id))} className="card grid gap-3 sm:grid-cols-3" data-register-team>
           <Back to={kb} />
           <h2 className="h2 sm:col-span-3">Register a team</h2>

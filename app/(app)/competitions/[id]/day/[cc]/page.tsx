@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
-import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill } from '@/lib/cmpDay';
+import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill, skillMarks } from '@/lib/cmpDay';
 import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Badge, Empty, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
@@ -32,6 +32,10 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
   const nx = started && stage?.format === 'KNOCKOUT' && !done ? await nextRoundEntrants(d, cur) : null;
   const stageOver = nx ? !nx.pending && nx.ids.length <= stageTarget(d, stage!) : stage?.format === 'POINTS' && started && bouts.filter((b) => b.stage_no === cur).every((b) => b.status_code === 'DONE');
   const skillMeta = d.cfg?.skills ?? [];
+  // the skills shown in this category (by anyone) – one column each, then the total
+  const shownSkills = skillMeta.filter((sk) => skillers.some((e) => !e.skills?.length || e.skills.includes(sk.key)));
+  const marks = await skillMarks(d, skillers.map((e) => String(e.id)));
+  const totalLabel = d.cfg?.skill_total === 'AVERAGE' ? 'Average' : 'Total';
 
   const BoutRow = ({ b }: { b: (typeof bouts)[number] }) => (
     <tr data-bout={b.id}>
@@ -56,14 +60,19 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
         <Back to={back} />
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="h2">Participants ({entries.length})</h2>
           {scorer && !started && <button className="btn btn-primary">Save &amp; rearrange by slot</button>}</div>
-        <table className="tbl"><thead><tr><th className="w-24">Slot</th>{d.k.bye === 'TOP_SEED' && <th className="w-20">Seed</th>}<th>Participant</th><th>Competes by</th>{skillers.length > 0 && <th>Skill score</th>}<th>Status</th>{done && <th>Position</th>}</tr></thead>
+        <table className="tbl"><thead><tr><th className="w-24">Slot</th>{d.k.bye === 'TOP_SEED' && <th className="w-20">Seed</th>}<th>Participant</th><th>Competes by</th>{skillers.length > 0 && <>{shownSkills.map((sk) => <th key={sk.key} className="text-right">{sk.name}<div className="text-[10px] font-normal normal-case text-slate-400">/ {sk.max_marks}</div></th>)}<th className="text-right">{totalLabel}</th><th /></>}<th>Status</th>{done && <th>Position</th>}</tr></thead>
           <tbody>{entries.map((e) => (
             <tr key={e.id} data-entry={e.name}>
               <td>{scorer && !started ? <input name={`slot_${e.id}`} type="number" min={1} defaultValue={e.slot_no ?? ''} className="input !py-1" /> : e.slot_no ?? '—'}</td>
               {d.k.bye === 'TOP_SEED' && <td>{scorer && !started ? <input name={`seed_${e.id}`} type="number" min={1} defaultValue={e.seed_no ?? ''} className="input !py-1" /> : e.seed_no ?? '—'}</td>}
               <td className="font-medium">{e.name}<div className="text-xs text-slate-500">{e.team_name ? [e.members, e.sub_name && `SUB: ${e.sub_name}`].filter(Boolean).join(' · ') : e.assignment_number}</div></td>
               <td className="text-sm">{[fights(d, e) && 'Sparring', showsSkill(d, e) && (e.skills?.length ? e.skills.map((s: string) => skillMeta.find((x) => x.key === s)?.name ?? s).join(', ') : 'Skills')].filter(Boolean).join(' + ')}</td>
-              {skillers.length > 0 && <td>{showsSkill(d, e) && <>{e.skill_score !== null ? <b>{Number(e.skill_score)}</b> : <span className="text-slate-400">—</span>} {scorer && <Link className="link ml-1 text-sm" href={`/competitions/${id}/skill/${e.id}`}>{e.skill_done_flag === 'Y' ? 'edit' : 'evaluate'}</Link>}</>}</td>}
+              {skillers.length > 0 && <>
+                {shownSkills.map((sk) => { const takes = showsSkill(d, e) && (!e.skills?.length || e.skills.includes(sk.key)); const m = marks.get(String(e.id))?.[sk.key];
+                  return <td key={sk.key} className="text-right tabular-nums" data-skill-mark={sk.name}>{!takes ? <span className="text-slate-300">·</span> : m === null || m === undefined ? <span className="text-slate-400">—</span> : m}</td>; })}
+                <td className="text-right tabular-nums" data-skill-total>{showsSkill(d, e) && (e.skill_score !== null ? <b>{Number(e.skill_score)}</b> : <span className="text-slate-400">—</span>)}</td>
+                <td>{showsSkill(d, e) && scorer && <Link className="link text-sm" href={`/competitions/${id}/skill/${e.id}`}>{e.skill_done_flag === 'Y' ? 'edit' : 'evaluate'}</Link>}</td>
+              </>}
               <td><Badge color={e.status_code === 'REGISTERED' ? 'green' : e.status_code === 'DISQUALIFIED' ? 'red' : 'gray'}>{e.status_code === 'REGISTERED' ? (done ? 'Finished' : 'In') : e.status_code}</Badge></td>
               {done && <td className="font-semibold">{e.final_position ? PLACE[e.final_position] ?? `${e.final_position}th` : ''}</td>}
             </tr>))}</tbody></table>

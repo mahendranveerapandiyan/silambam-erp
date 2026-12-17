@@ -192,3 +192,17 @@ export async function saveEvalTemplate(id: string, fd: FormData) {
     return { msg: `${o.name || t.name} saved.` };
   });
 }
+
+/** Delete a template that no competition uses. */
+export async function deleteEvalTemplate(id: string, fd: FormData) {
+  const u = await requirePriv(P, 'WRITE');
+  await act(backOf(fd, `/competitions/setup/templates/${id}`), async () => {
+    const [t] = await sql`select name from cmp_eval_template where id = ${id} and enterprise_id = ${u.enterpriseId}`;
+    if (!t) throw new Error('Template not found');
+    const used = await sql`select distinct c.name from cmp_competition c where c.eval_template_id = ${id}
+      union select distinct c.name from cmp_comp_category cc join cmp_competition c on c.id = cc.competition_id where cc.eval_template_id = ${id}`;
+    if (used.length) throw new Error(`${t.name} is used by ${used.map((r) => r.name).join(', ')} – it cannot be deleted (make it inactive instead)`);
+    await sql`delete from cmp_eval_template where id = ${id}`;
+    return { to: '/competitions/setup/templates', msg: `${t.name} deleted.` };
+  });
+}

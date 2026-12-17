@@ -37,7 +37,7 @@ export type Sparring = {
   negative: Negative; warnings: { enabled: boolean; max: number }; allow_sub: boolean; tie_breaks: string[];
 };
 export type Combine = { mode: 'CHOOSE' | 'SEQUENCE'; first: 'SKILL' | 'SPARRING'; carry: 'ADD' | 'FACTOR' | 'NONE'; factor: number; multiple_skills: boolean };
-export type TemplateConfig = { skills: Skill[]; sparring: Sparring; combine: Combine };
+export type TemplateConfig = { skills: Skill[]; skill_total: 'SUM' | 'AVERAGE'; sparring: Sparring; combine: Combine };
 
 let n = 0;
 export const key = (p = 'k') => `${p}${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -48,6 +48,7 @@ const skill = (name: string): Skill => ({ key: key('sk'), name, time_sec: 120, m
 export function defaultConfig(process: string): TemplateConfig {
   return {
     skills: process === 'SPARRING' ? [] : [skill('Adimurai'), skill('War Silambam'), skill('Decoration')],
+    skill_total: 'SUM',
     sparring: {
       colors: [{ name: 'Red', hex: '#dc2626' }, { name: 'Blue', hex: '#2563eb' }],
       rounds: process === 'SKILL' ? [] : [
@@ -88,7 +89,7 @@ export function sanitizeConfig(raw: any, process: string): TemplateConfig {
   };
   const c = raw?.combine ?? {};
   const combine: Combine = { mode: c.mode === 'CHOOSE' ? 'CHOOSE' : 'SEQUENCE', first: c.first === 'SPARRING' ? 'SPARRING' : 'SKILL', carry: ['ADD', 'FACTOR', 'NONE'].includes(c.carry) ? c.carry : 'ADD', factor: num(c.factor, 1, 0, 100), multiple_skills: !!c.multiple_skills };
-  return { skills: process === 'SPARRING' ? [] : skills, sparring: process === 'SKILL' ? { ...sparring, rounds: [] } : sparring, combine };
+  return { skills: process === 'SPARRING' ? [] : skills, skill_total: raw?.skill_total === 'AVERAGE' ? 'AVERAGE' : 'SUM', sparring: process === 'SKILL' ? { ...sparring, rounds: [] } : sparring, combine };
 }
 
 /** Problems that stop a template being used. */
@@ -131,6 +132,13 @@ export function skillMark(s: Skill, scores: Record<string, number | null | undef
     sum += x.weight * (hi > lo ? (v - lo) / (hi - lo) : 0);
   }
   return r2((sum / tw) * s.max_marks - (s.negative.enabled ? Number(negative ?? 0) : 0));
+}
+
+/** A participant's skill score from the marks of the skills they showed: their sum (usual) or their average. */
+export function skillTotal(c: Pick<TemplateConfig, 'skill_total'>, marks: number[]) {
+  if (!marks.length) return null;
+  const sum = marks.reduce((t, m) => t + m, 0);
+  return r2(c.skill_total === 'AVERAGE' ? sum / marks.length : sum);
 }
 
 /** What a skill score is worth when carried into the sparring. */

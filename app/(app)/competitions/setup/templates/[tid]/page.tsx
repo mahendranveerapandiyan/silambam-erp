@@ -7,7 +7,8 @@ import { todayISO } from '@/lib/util';
 import { processLabel, sanitizeConfig, PROCESSES } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Field, type SP } from '@/components/ui';
 import { TemplateBuilder } from '@/components/cmp/TemplateBuilder';
-import { saveEvalTemplate } from '../../actions';
+import { saveEvalTemplate, deleteEvalTemplate } from '../../actions';
+import { ConfirmButton } from '@/components/client';
 
 export default async function EvalTemplate({ params, searchParams }: { params: Promise<{ tid: string }>; searchParams: SP }) {
   const u = await requirePriv('CD_COMPETITION_SETUP_PRV');
@@ -16,9 +17,13 @@ export default async function EvalTemplate({ params, searchParams }: { params: P
   if (!t) notFound();
   const tie = (await lookupOptions('CMP_TIE_BREAK', todayISO())).map((o) => ({ value: o.value, label: o.label }));
   const back = `/competitions/setup/templates/${tid}`;
+  const used = await sql`select distinct c.name from cmp_competition c where c.eval_template_id = ${tid}
+    union select distinct c.name from cmp_comp_category cc join cmp_competition c on c.id = cc.competition_id where cc.eval_template_id = ${tid}`;
   return (
     <div className="max-w-7xl">
-      <PageHeader title={t.name} subtitle={<>{t.sport_name} · {processLabel(t.process_code)} – {PROCESSES.find((p) => p[0] === t.process_code)?.[2]}</>} actions={<Link href="/competitions/setup/templates" className="btn">All templates</Link>} />
+      <PageHeader title={t.name} subtitle={<>{t.sport_name} · {processLabel(t.process_code)} – {PROCESSES.find((p) => p[0] === t.process_code)?.[2]}</>} actions={<>{used.length ? <span className="self-center text-xs text-slate-500" title={used.map((r) => r.name).join(', ')}>Used by {used.length} competition(s)</span>
+          : <form action={deleteEvalTemplate.bind(null, tid)}><Back to={back} /><ConfirmButton className="btn text-red-700" message={`Delete the template ${t.name}?`}>Delete</ConfirmButton></form>}
+          <Link href="/competitions/setup/templates" className="btn">All templates</Link></>} />
       <Flash sp={await searchParams} />
       <form action={saveEvalTemplate.bind(null, tid)} key={t.v} className="space-y-4">
         <Back to={back} />

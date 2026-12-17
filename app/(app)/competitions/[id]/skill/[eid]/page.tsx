@@ -4,7 +4,7 @@ import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { lookupOptions } from '@/lib/lookups';
 import { todayISO } from '@/lib/util';
-import { categoryDay, canScore, entriesOf } from '@/lib/cmpDay';
+import { categoryDay, canScore, entriesOf, skillMarks } from '@/lib/cmpDay';
 import { fmtTime } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, type SP } from '@/components/ui';
 import { Timer } from '@/components/cmp/Timer';
@@ -24,6 +24,8 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
   const scorer = await canScore(u, d);
   const skills = d.cfg.skills.filter((s) => !e.skills?.length || e.skills.includes(s.key));
   const rows = await sql`select * from cmp_skill_score where entry_id = ${eid}`;
+  const marks = (await skillMarks(d, [eid])).get(eid) ?? {};
+  const totalLabel = d.cfg.skill_total === 'AVERAGE' ? 'Average' : 'Total';
   const val = (sk: string, sec: string) => rows.find((r) => r.skill_key === sk && r.section_key === sec);
   const reasons = (await lookupOptions('CMP_NEGATIVE_REASON', todayISO())).map((o) => ({ value: o.value, label: o.label }));
   const back = `/competitions/${id}/skill/${eid}`;
@@ -39,7 +41,7 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
           const neg = val(s.key, '_neg');
           return (
             <div key={s.key} className="card" data-skill-sheet={s.name}>
-              <div className="mb-2 flex items-center justify-between"><h2 className="h2">{s.name}</h2><span className="text-sm text-slate-500">marked out of {s.max_marks}{s.time_sec ? ` · max time ${fmtTime(s.time_sec)}` : ''}</span></div>
+              <div className="mb-2 flex items-center justify-between"><h2 className="h2">{s.name}</h2><span className="text-sm text-slate-500">{marks[s.key] !== undefined && marks[s.key] !== null ? <b className="mr-2 text-lg text-slate-900" data-mark>{marks[s.key]} / {s.max_marks}</b> : `marked out of ${s.max_marks}`}{s.time_sec ? ` · max time ${fmtTime(s.time_sec)}` : ''}</span></div>
               <table className="tbl"><thead><tr><th>Section</th><th>Weight</th><th>Score</th></tr></thead>
                 <tbody>{s.sections.map((x) => {
                   const v = val(s.key, x.key)?.score;
@@ -58,6 +60,11 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
             </div>
           );
         })}
+        <div className="card" data-skill-summary>
+          <table className="tbl"><thead><tr>{skills.map((s) => <th key={s.key} className="text-right">{s.name}</th>)}<th className="text-right">{totalLabel}</th></tr></thead>
+            <tbody><tr>{skills.map((s) => <td key={s.key} className="text-right tabular-nums">{marks[s.key] ?? '—'}</td>)}<td className="text-right text-lg font-bold">{e.skill_score ?? '—'}</td></tr></tbody></table>
+          <p className="mt-1 text-xs text-slate-500">{totalLabel} = {d.cfg.skill_total === 'AVERAGE' ? 'average' : 'sum'} of the skills (set on the evaluation template). Saved values – press Save to update.</p>
+        </div>
         {scorer && <div className="flex justify-end"><button className="btn btn-primary">Save scores</button></div>}
       </form>
     </div>

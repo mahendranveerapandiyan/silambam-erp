@@ -59,12 +59,23 @@ export async function registrableStudents(u: SessionUser, c: Row) {
 /** Can registrations be changed now? (window open, before the cut-off – organisers may always, until the competition starts.) */
 export function registrationState(u: SessionUser, c: Row) {
   const today = todayISO();
-  if (c.status_code !== 'PUBLISHED') return { open: false, why: c.status_code === 'DRAFT' ? 'The competition is not published yet' : 'The competition has started – registrations are closed' };
+  // registrations stay open while the competition runs (late entries); closed once it is completed / cancelled
+  if (!['PUBLISHED', 'IN_PROGRESS'].includes(c.status_code)) return { open: false, why: c.status_code === 'DRAFT' ? 'The competition is not published yet' : `The competition is ${String(c.status_code).toLowerCase()} – registrations are closed` };
   if (managesAll(u)) return { open: true, why: '' };
   if (c.registration_open && today < c.registration_open) return { open: false, why: `Registrations open on ${c.registration_open}` };
   if (c.registration_close && today > c.registration_close) return { open: false, why: `Registrations closed on ${c.registration_close}` };
   if (c.action_cutoff && today > c.action_cutoff) return { open: false, why: `Changes closed on ${c.action_cutoff}` };
   return { open: true, why: '' };
+}
+
+/**
+ * Can someone still join this category? Not once it is completed; once its fixtures are made only participants
+ * who are evaluated on skills (not in the bracket) can join.
+ */
+export async function categoryOpen(k: Row) {
+  if (k.status_code === 'COMPLETED') return { open: false, fixtures: false, why: `${k.name} is completed` };
+  const [b] = await sql`select 1 from cmp_bout where comp_category_id = ${k.id} limit 1`;
+  return { open: true, fixtures: !!b, why: b ? `Fixtures of ${k.name} are made – late entries can only compete on skills, not in the bracket` : '' };
 }
 
 export function eligible(rules: Rule[], facts: Record<string, string | number | null>, describe: (r: Rule) => string) {

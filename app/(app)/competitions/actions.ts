@@ -5,7 +5,7 @@ import { act, backOf, formObj, fmtDate, todayISO, addDays, money } from '@/lib/u
 import { notify } from '@/lib/notifications';
 import { addDemand, cancelDemandIfUnpaid } from '@/lib/fees';
 import { BYE_SYSTEMS, DRAW_METHODS, configProblems, sanitizeConfig } from '@/lib/cmpConfig';
-import { STEPS, loadCompetition, compCategories, publishAudience, registrableStudents, registrationState, eligible, ruleNamer } from '@/lib/cmpCompetition';
+import { STEPS, loadCompetition, compCategories, publishAudience, registrableStudents, registrationState, categoryOpen, eligible, ruleNamer } from '@/lib/cmpCompetition';
 import type { Rule } from '@/lib/tournament';
 
 const P = 'CD_COMPETITION_PRV';
@@ -253,6 +253,8 @@ export async function registerStudents(id: string, ccId: string, fd: FormData) {
     if (!st.open) throw new Error(st.why);
     const k = (await compCategories(c)).find((x) => String(x.id) === ccId);
     if (!k) throw new Error('Category not found');
+    const cs = await categoryOpen(k);
+    if (!cs.open) throw new Error(cs.why);
     const ids = fd.getAll('person_ids').map(String);
     if (!ids.length) throw new Error('Tick the students to register');
     const describe = await ruleNamer(u.enterpriseId);
@@ -277,6 +279,9 @@ export async function registerStudents(id: string, ccId: string, fd: FormData) {
           if (!cfg.combine.multiple_skills && skills.length > 1) throw new Error(`${s.row.full_name}: only one skill may be chosen`);
           if (method === 'SPARRING') skills = [];
         }
+        // fixtures made: a late entry can only compete on skills (option based – choose one way: skills)
+        if (cs.fixtures && !(k.process_code === 'SKILL' || (k.process_code === 'OPTION' && cfg?.combine.mode === 'CHOOSE' && method === 'SKILL')))
+          throw new Error(`${s.row.full_name}: ${cs.why}`);
         const [dup] = await tx`select e.id from cmp_entry e where e.comp_category_id = ${ccId} and e.person_id = ${pid} and e.status_code <> 'WITHDRAWN'`;
         if (dup) continue;
         await tx`delete from cmp_entry where comp_category_id = ${ccId} and person_id = ${pid} and status_code = 'WITHDRAWN'`;
@@ -304,6 +309,8 @@ export async function registerTeam(id: string, ccId: string, fd: FormData) {
     if (!st.open) throw new Error(st.why);
     const k = (await compCategories(c)).find((x) => String(x.id) === ccId);
     if (!k) throw new Error('Category not found');
+    const cs = await categoryOpen(k);
+    if (!cs.open || cs.fixtures) throw new Error(cs.why);
     const o = formObj(fd);
     const [t] = o.team_id ? await sql`select t.* from cmp_team t join cmp_competition_team ct on ct.team_id = t.id and ct.competition_id = ${id} where t.id = ${o.team_id}` : [];
     if (!t) throw new Error('Choose the team');
@@ -342,10 +349,12 @@ export async function withdrawEntries(id: string, ccId: string, fd: FormData) {
     const ids = fd.getAll('entry_ids').map(String);
     if (!ids.length) throw new Error('Tick the entries to withdraw');
     const mine = can(u, P, 'WRITE') ? null : new Set((await registrableStudents(u, c)).map((s) => String(s.row.person_id)));
-    let n = 0, paid = 0;
+    let n = 0, paid = 0, busy = 0;
     await sql.begin(async (tx) => {
       for (const e of await tx`select * from cmp_entry where id in ${tx(ids)} and comp_category_id = ${ccId} and status_code = 'REGISTERED'`) {
         if (mine && e.person_id && !mine.has(String(e.person_id))) continue;
+        const [used] = await tx`select 1 from cmp_bout where red_entry_id = ${e.id} or blue_entry_id = ${e.id} union all select 1 from cmp_skill_score where entry_id = ${e.id} limit 1`;
+        if (used) { busy++; continue; }
         // all demands raised for this entry (team: one per member)
         for (const d of await tx`select id from fee_demand where source_type = 'COMPETITION' and source_id = ${String(c.id)} and cancelled_flag = 'N'
             and (id = ${e.fee_demand_id ?? 0} or person_id in (select person_id from cmp_entry_member where entry_id = ${e.id}) or person_id = ${e.person_id ?? 0})
@@ -355,7 +364,7 @@ export async function withdrawEntries(id: string, ccId: string, fd: FormData) {
         n++;
       }
     });
-    return { msg: `${n} entr${n === 1 ? 'y' : 'ies'} withdrawn${paid ? ` · ${paid} fee(s) were already paid – refund them from Fees` : ' · unpaid fees cancelled'}.` };
+    return { msg: `${n} entr${n === 1 ? 'y' : 'ies'} withdrawn${paid ? ` · ${paid} fee(s) were already paid – refund them from Fees` : n ? ' · unpaid fees cancelled' : ''}${busy ? ` · ${busy} not withdrawn – already in the fixtures or evaluated` : ''}.` };
   });
 }
 
