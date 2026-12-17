@@ -46,7 +46,14 @@ export default async function Competition({ params, searchParams }: { params: Pr
     <div className="max-w-7xl">
       <PageHeader title={c.name} subtitle={<>{c.code} · {c.sport_name} · {c.competition_type === 'TEAM' ? 'Team' : 'Individual'} · Level {c.level_no} {c.level_name} · {fmtDate(c.start_date)}{c.end_date !== c.start_date ? ` – ${fmtDate(c.end_date)}` : ''} · <Badge color={COLOR[c.status_code]}>{c.status_code.replace('_', ' ')}</Badge></>}
         actions={<>{organiser && <Link href={`/competitions/${id}/setup?step=7`} className="btn">Setup</Link>}
-          {organiser && c.status_code === 'PUBLISHED' && <form action={unpublishCompetition.bind(null, id)}><Back to={back} /><ConfirmButton className="btn" message="Take the competition back to draft?">Back to draft</ConfirmButton></form>}
+          {organiser && c.status_code !== 'DRAFT' && (
+            <details className="relative" data-rollback><summary className="btn list-none">Roll back…</summary>
+              <form action={unpublishCompetition.bind(null, id)} className="absolute right-0 z-10 mt-1 w-80 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-sm shadow-lg">
+                <Back to={back} />
+                <p>Take the competition back to <b>draft</b> (unpublished). Registrations and fees are kept.</p>
+                {c.status_code !== 'PUBLISHED' && <label className="flex items-start gap-2 text-red-700"><input type="checkbox" name="wipe" value="Y" /> Also delete fixtures, scores and results (the competition day has begun)</label>}
+                <ConfirmButton className="btn btn-danger w-full" message="Roll the competition back to draft?">Roll back to draft</ConfirmButton>
+              </form></details>)}
           <Link href="/competitions" className="btn">All competitions</Link></>} />
       <Flash sp={sp} />
       <Tabs tabs={tabs} active={tab} base={`/competitions/${id}`} />

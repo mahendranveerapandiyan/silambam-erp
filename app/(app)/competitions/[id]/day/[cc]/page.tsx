@@ -5,7 +5,8 @@ import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, ne
 import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Badge, Empty, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
-import { saveSlots, startFixtures, nextRound, finishStage } from '../../../dayActions';
+import { saveSlots, startFixtures, nextRound, finishStage, resetFixtures } from '../../../dayActions';
+import { can } from '@/lib/auth';
 
 const PLACE = ['', '🥇 1st', '🥈 2nd', '🥉 3rd'];
 
@@ -51,7 +52,8 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
   return (
     <div className="max-w-7xl">
       <PageHeader title={`${d.k.name}`} subtitle={<>{d.k.competition_name} · {d.k.arena_name ?? 'no arena'} · {d.template?.name} ({processLabel(d.process)}) · {d.type?.name} · bye: {label3(BYE_SYSTEMS, d.k.bye)} · order: {label3(DRAW_METHODS, d.k.draw)}</>}
-        actions={<Link href={`/competitions/${id}?tab=day`} className="btn">All categories</Link>} />
+        actions={<>{can(u, 'CD_COMPETITION_PRV', 'WRITE') && started && <form action={resetFixtures.bind(null, cc)}><Back to={back} /><ConfirmButton className="btn text-red-700" message={`Delete all fixtures, bout scores and results of ${d.k.name} and make them again? Skill scores are kept.`}>Reset fixtures</ConfirmButton></form>}
+          <Link href={`/competitions/${id}?tab=day`} className="btn">All categories</Link></>} />
       <Flash sp={await searchParams} />
       {!scorer && <p className="mb-3 rounded bg-amber-50 p-2 text-sm text-amber-800">You can view this category; only the organisers and the staff of its arena can score.</p>}
 
@@ -77,7 +79,7 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
               {done && <td className="font-semibold">{e.final_position ? PLACE[e.final_position] ?? `${e.final_position}th` : ''}</td>}
             </tr>))}</tbody></table>
         {!entries.length && <Empty>Nobody registered.</Empty>}
-        {d.process === 'OPTION' && d.cfg?.combine.mode === 'SEQUENCE' && <p className="mt-2 text-xs text-slate-500">Skills first: each participant&apos;s skill score {d.cfg.combine.carry === 'NONE' ? 'is kept separate' : `starts their fights${d.cfg.combine.carry === 'FACTOR' ? ` (× ${d.cfg.combine.factor})` : ''}`} – evaluate the skills before scoring the bouts.</p>}
+        {(d.process === 'SKILL_SPARRING' || (d.process === 'OPTION' && d.cfg?.combine.mode === 'SEQUENCE')) && <p className="mt-2 text-xs text-slate-500">Skills first: each participant&apos;s {d.process === 'SKILL_SPARRING' ? 'individual score' : 'skill score'} {d.cfg!.combine.carry === 'NONE' ? 'is kept separate' : `opens their bouts as the Individual Score${d.cfg!.combine.carry === 'FACTOR' ? ` (× ${d.cfg!.combine.factor})` : ''}`} – evaluate everyone&apos;s skills and enter the slot numbers, then make the fixtures.</p>}
       </form>
 
       {/* fixtures */}

@@ -2,7 +2,7 @@ import 'server-only';
 import { sql, type Row } from './db';
 import { can, type SessionUser } from './auth';
 import { proposeBye, pairRound } from './tournament';
-import { sanitizeConfig, skillMark, type TemplateConfig } from './cmpConfig';
+import { sanitizeConfig, skillMark, carriesSkill, type TemplateConfig } from './cmpConfig';
 
 /*
  * Competition day for one category: stages (from the tournament type), entrants of each stage in order,
@@ -48,9 +48,9 @@ export async function entriesOf(ccId: string) {
 }
 
 /** Entrants who fight (sparring): everyone, except those who chose skills only (option based, choose one way). */
-export const fights = (d: Day, e: Row) => d.process === 'SPARRING' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SPARRING'));
+export const fights = (d: Day, e: Row) => d.process === 'SPARRING' || d.process === 'SKILL_SPARRING' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SPARRING'));
 /** Entrants evaluated on skills. */
-export const showsSkill = (d: Day, e: Row) => d.process === 'SKILL' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SKILL'));
+export const showsSkill = (d: Day, e: Row) => d.process === 'SKILL' || d.process === 'SKILL_SPARRING' || (d.process === 'OPTION' && (d.cfg?.combine.mode === 'SEQUENCE' || e.method_code === 'SKILL'));
 
 /** Order stage 1 by the draw method: slot numbers, random, registration order. */
 function drawOrder(d: Day, list: Row[]) {
@@ -76,6 +76,8 @@ export async function startStage(d: Day, stageNo: number, qualifiers?: string[])
   if (stageNo === 1) {
     const entries = (await entriesOf(ccId)).filter((e) => fights(d, e) && e.status_code === 'REGISTERED');
     if (d.k.draw === 'SLOT' || d.k.draw === 'MANUAL') { const miss = entries.filter((e) => e.slot_no === null); if (miss.length) throw new Error(`Enter the slot number of every participant first (${miss.length} missing)`); }
+    // combined process: the individual performances come first – fixtures only once everyone is evaluated
+    if (carriesSkill(d.process, d.cfg)) { const left = entries.filter((e) => e.skill_done_flag !== 'Y'); if (left.length) throw new Error(`Evaluate the individual skills of every participant first (${left.length} still to do: ${left.slice(0, 5).map((e) => e.name).join(', ')}${left.length > 5 ? ' …' : ''})`); }
     ids = drawOrder(d, entries).map((e) => String(e.id));
   } else ids = qualifiers ?? [];
   if (ids.length < 2) throw new Error('At least two participants are needed');

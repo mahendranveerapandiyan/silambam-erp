@@ -208,15 +208,33 @@ export async function publishCompetition(id: string, fd: FormData) {
   });
 }
 
+/**
+ * Roll a published (or running / completed) competition back to draft. Registrations and fees are kept.
+ * When the competition day has begun, its fixtures, scores and results are deleted too – only when asked to.
+ */
 export async function unpublishCompetition(id: string, fd: FormData) {
   const u = await requirePriv(P, 'WRITE');
   await act(backOf(fd, `/competitions/${id}`), async () => {
     const c = await own(u, id);
-    if (c.status_code !== 'PUBLISHED') throw new Error('Only a published competition that has not started can go back to draft');
-    const [n] = await sql`select count(*)::int n from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${id} and e.status_code <> 'WITHDRAWN'`;
-    if (n.n) throw new Error(`${n.n} participant(s) are registered – withdraw them first`);
-    await sql`update cmp_competition set status_code = 'DRAFT' where id = ${id}`;
-    return { to: stepUrl(id, 1), msg: 'Back to draft – change the setup and publish again.' };
+    if (c.status_code === 'DRAFT') throw new Error('The competition is already a draft');
+    const [day] = await sql`select (select count(*) from cmp_bout b join cmp_comp_category cc on cc.id = b.comp_category_id where cc.competition_id = ${id})::int bouts,
+      (select count(*) from cmp_skill_score x join cmp_entry e on e.id = x.entry_id join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${id})::int skills`;
+    const wipe = formObj(fd).wipe === 'Y';
+    if ((day.bouts || day.skills) && !wipe) throw new Error(`The competition day has begun (${day.bouts} bout(s), ${day.skills} skill score(s)) – tick “also delete fixtures, scores and results” to roll back`);
+    await sql.begin(async (tx) => {
+      if (wipe) {
+        const cats = (await tx`select id from cmp_comp_category where competition_id = ${id}`).map((r) => String(r.id));
+        if (cats.length) {
+          await tx`delete from cmp_bout where comp_category_id in ${tx(cats)}`;
+          await tx`delete from cmp_stage_entrant where comp_category_id in ${tx(cats)}`;
+          await tx`delete from cmp_skill_score where entry_id in (select id from cmp_entry where comp_category_id in ${tx(cats)})`;
+          await tx`update cmp_entry set status_code = 'REGISTERED', final_position = null, skill_score = null, skill_done_flag = 'N', result_notified_at = null where comp_category_id in ${tx(cats)} and status_code <> 'WITHDRAWN'`;
+          await tx`update cmp_comp_category set status_code = 'OPEN', current_stage = 1, stage_done_flag = 'N' where id in ${tx(cats)}`;
+        }
+      }
+      await tx`update cmp_competition set status_code = 'DRAFT', published_at = null, published_by = null, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
+    });
+    return { to: stepUrl(id, 7), msg: `${c.name} is back to draft${wipe ? ' – fixtures, scores and results deleted' : ''}. Registrations and fees are kept; publish again when ready.` };
   });
 }
 

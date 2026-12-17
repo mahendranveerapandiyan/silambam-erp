@@ -4,7 +4,7 @@ import { requireUser, can, type SessionUser } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
 import { notify } from '@/lib/notifications';
 import { categoryDay, canScore, entriesOf, startStage, makeRound, closeStage, finishCategory, showsSkill, type Day } from '@/lib/cmpDay';
-import { skillMark, skillTotal, carried } from '@/lib/cmpConfig';
+import { skillMark, skillTotal, carried, carriesSkill } from '@/lib/cmpConfig';
 
 const dayUrl = (d: Day) => `/competitions/${d.k.competition_id}/day/${d.k.id}`;
 
@@ -149,7 +149,7 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
     const sp = d.cfg!.sparring;
     const o = formObj(fd);
     const ents = new Map((await sql`select id, skill_score, team_id from cmp_entry where id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
-    const seq = d.process === 'OPTION' && d.cfg!.combine.mode === 'SEQUENCE' && d.cfg!.combine.first === 'SKILL';
+    const seq = carriesSkill(d.process, d.cfg);
     const carry = (eid: string) => (seq ? carried(d.cfg!.combine, ents.get(eid)?.skill_score === null ? null : Number(ents.get(eid)?.skill_score)) : 0);
     const subAllowed = sp.allow_sub && d.k.competition_type === 'TEAM';
     const sides = [['RED', String(b.red_entry_id)], ['BLUE', String(b.blue_entry_id)]] as const;
@@ -234,5 +234,20 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
     });
     const name = (s: string | null) => (s === 'RED' ? sp.colors[0].name : s === 'BLUE' ? sp.colors[1].name : '');
     return { to: dayUrl(d), msg: draw ? `Draw ${redTotal} – ${blueTotal}.` : `${name(winner)} wins${decided === 'DISQUALIFICATION' ? ' (opponent disqualified)' : decided === 'TIE_BREAK' ? ` on ${(tie ?? 'tie-break').toLowerCase()}` : decided === 'EXTRA_ROUND' ? ' in the extra round' : ''} – ${redTotal} : ${blueTotal}.` };
+  });
+}
+
+/** Organisers: delete a category's fixtures (and results) to make them again – skill scores are kept. */
+export async function resetFixtures(ccId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, '/competitions'), async () => {
+    const d = await load(u, ccId, true);
+    await sql.begin(async (tx) => {
+      await tx`delete from cmp_bout where comp_category_id = ${ccId}`;
+      await tx`delete from cmp_stage_entrant where comp_category_id = ${ccId}`;
+      await tx`update cmp_entry set status_code = 'REGISTERED', final_position = null, result_notified_at = null where comp_category_id = ${ccId} and status_code <> 'WITHDRAWN'`;
+      await tx`update cmp_comp_category set status_code = 'OPEN', current_stage = 1, stage_done_flag = 'N' where id = ${ccId}`;
+    });
+    return { to: dayUrl(d), msg: `${d.k.name}: fixtures and results deleted – slot numbers can be changed and the fixtures made again.` };
   });
 }

@@ -5,7 +5,7 @@ import { sql } from '@/lib/db';
 import { lookupOptions } from '@/lib/lookups';
 import { todayISO } from '@/lib/util';
 import { categoryDay, canScore, entriesOf } from '@/lib/cmpDay';
-import { carried } from '@/lib/cmpConfig';
+import { carried, carriesSkill } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, type SP } from '@/components/ui';
 import { Timer } from '@/components/cmp/Timer';
 import { BoutSheet } from '@/components/cmp/BoutSheet';
@@ -22,7 +22,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const scorer = await canScore(u, d);
   const sp = d.cfg.sparring;
   const ents = new Map((await entriesOf(String(d.k.id))).map((e) => [String(e.id), e]));
-  const seq = d.process === 'OPTION' && d.cfg.combine.mode === 'SEQUENCE' && d.cfg.combine.first === 'SKILL';
+  const seq = carriesSkill(d.process, d.cfg);
   const extra = new Map((await sql`select e.id, e.person_id, e.team_id, t.name team_name, t.logo_data is not null has_logo,
       exists (select 1 from person_photo ph where ph.person_id = e.person_id) has_photo,
       (select count(*) from cmp_bout x where x.comp_category_id = e.comp_category_id and x.status_code = 'DONE' and x.bye_flag = 'N' and x.winner_entry_id = e.id and x.id <> ${bid})::int wins
@@ -30,7 +30,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const side = (key: 'RED' | 'BLUE', eid: unknown, color: { name: string; hex: string }) => {
     const e = ents.get(String(eid));
     const x = extra.get(String(eid));
-    const skillNames = e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
+    const skillNames = d.process === 'SKILL_SPARRING' ? 'Individual Score' : e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
     return { key, color, name: e?.name ?? '?', detail: [e?.slot_no ? `Slot ${e.slot_no}` : null, e?.team_name ? e.members : e?.assignment_number].filter(Boolean).join(' · '),
       sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null,
       photo: x?.has_photo ? `/api/photo/${x.person_id}` : null, teamName: x?.team_name ?? null, teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
@@ -49,7 +49,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
       <PageHeader title={`${d.k.name} – bout #${b.bout_no}`} subtitle={<>{d.stages.find((s) => s.stage_no === b.stage_no)?.name} · round {b.round_no}{b.group_no ? ` · group ${String.fromCharCode(64 + Number(b.group_no))}` : ''} · {d.k.arena_name ?? ''}</>}
         actions={<Link href={`/competitions/${id}/day/${d.k.id}`} className="btn">Back to fixtures</Link>} />
       <Flash sp={await searchParams} />
-      <div className="mb-3"><Timer presets={sp.rounds.map((r) => ({ label: r.name, sec: r.time_sec }))} rest={sp.rest_sec} /></div>
+      <div className="mb-3"><Timer presets={sp.rounds.map((r) => ({ label: r.name, sec: r.time_sec }))} rest={sp.rest_sec} extra={sp.extra_time_sec} /></div>
       <form action={saveBout.bind(null, String(d.k.id), bid)} className="card space-y-3" key={`${b.scored_at ?? ''}`}>
         <Back to={back} />
         <BoutSheet sides={[side('RED', b.red_entry_id, sp.colors[0]), side('BLUE', b.blue_entry_id, sp.colors[1])]} rounds={sp.rounds} allowSub={sp.allow_sub && d.k.competition_type === 'TEAM'}

@@ -12,7 +12,12 @@ export const PROCESSES: [string, string, string][] = [
   ['SKILL', 'Individual Skills Based', 'Like an exam: each skill (Adimurai, War Silambam, Decoration …) is evaluated on its sections; the highest total wins.'],
   ['SPARRING', 'Sparring Based', 'Two participants fight head to head in timed rounds (like karate); points minus negative marks; ties go to extra rounds, then the tie-break.'],
   ['OPTION', 'Option Based', 'Each participant chooses how they compete: skill(s) or sparring – or both in sequence, with the skill score carried into the fight.'],
+  ['SKILL_SPARRING', 'Individual and Sparring Based', 'Combined: every participant first performs their individual skills; when that is over the fixtures are made by slot number and they spar – their individual score opens each bout as the “Individual Score”.'],
 ];
+
+/** Is the skill score carried into the fights (as the opening Individual Score)? */
+export const carriesSkill = (process: string, c: TemplateConfig | null | undefined) =>
+  !!c && (process === 'SKILL_SPARRING' || (process === 'OPTION' && c.combine.mode === 'SEQUENCE' && c.combine.first === 'SKILL'));
 export const processLabel = (k: string) => PROCESSES.find((p) => p[0] === k)?.[1] ?? k;
 
 export const BYE_SYSTEMS: [string, string, string][] = [
@@ -33,6 +38,7 @@ export type Negative = { enabled: boolean; min: number; max: number; reason_requ
 export type Skill = { key: string; name: string; time_sec: number; max_marks: number; sections: Section[]; negative: Negative };
 export type Round = { key: string; name: string; time_sec: number; extra: boolean };
 export type Sparring = {
+  extra_time_sec: number;
   colors: { name: string; hex: string }[]; rounds: Round[]; rest_sec: number; max_points_per_round: number;
   negative: Negative; warnings: { enabled: boolean; max: number }; allow_sub: boolean; tie_breaks: string[];
 };
@@ -55,10 +61,10 @@ export function defaultConfig(process: string): TemplateConfig {
         { key: 'r1', name: 'Round 1', time_sec: 120, extra: false }, { key: 'r2', name: 'Round 2', time_sec: 120, extra: false },
         { key: 'x1', name: 'Extra Round 1', time_sec: 60, extra: true }, { key: 'x2', name: 'Extra Round 2', time_sec: 60, extra: true },
       ],
-      rest_sec: 30, max_points_per_round: 0,
+      rest_sec: 30, max_points_per_round: 0, extra_time_sec: 30,
       negative: { enabled: true, min: 0, max: 5, reason_required: true }, warnings: { enabled: true, max: 3 }, allow_sub: false, tie_breaks: ['TOSS'],
     },
-    combine: { mode: 'SEQUENCE', first: 'SKILL', carry: 'ADD', factor: 1, multiple_skills: false },
+    combine: { mode: 'SEQUENCE', first: 'SKILL', carry: 'ADD', factor: 1, multiple_skills: process === 'SKILL_SPARRING' },
   };
 }
 
@@ -83,7 +89,7 @@ export function sanitizeConfig(raw: any, process: string): TemplateConfig {
   const sparring: Sparring = {
     colors,
     rounds: (Array.isArray(sp.rounds) ? sp.rounds : []).slice(0, 12).map((r: any, i: number) => ({ key: str(r?.key) || `r${i + 1}`, name: str(r?.name) || `Round ${i + 1}`, time_sec: num(r?.time_sec, 120, 0, 36000), extra: !!r?.extra })),
-    rest_sec: num(sp.rest_sec, 0, 0, 3600), max_points_per_round: num(sp.max_points_per_round, 0, 0, 1000),
+    rest_sec: num(sp.rest_sec, 0, 0, 3600), max_points_per_round: num(sp.max_points_per_round, 0, 0, 1000), extra_time_sec: num(sp.extra_time_sec, 30, 0, 3600),
     negative: neg(sp.negative), warnings: { enabled: !!sp.warnings?.enabled, max: num(sp.warnings?.max, 0, 0, 50) }, allow_sub: !!sp.allow_sub,
     tie_breaks: (Array.isArray(sp.tie_breaks) ? sp.tie_breaks : ['TOSS']).map((x: unknown) => str(x)).filter(Boolean).slice(0, 5),
   };

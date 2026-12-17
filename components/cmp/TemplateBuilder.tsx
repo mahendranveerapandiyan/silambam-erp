@@ -85,6 +85,7 @@ export function TemplateBuilder({ process, initial, tieBreaks }: { process: stri
                 <div className="flex gap-1"><input className="input !py-1" value={col.name} onChange={(e) => setSp({ colors: sp.colors.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
                   <input type="color" className="input !h-9 !w-12 !p-1" value={col.hex} onChange={(e) => setSp({ colors: sp.colors.map((x, j) => (j === i ? { ...x, hex: e.target.value } : x)) })} /></div></label>))}
             <label className="text-sm">Rest between rounds (m:ss)<Time sec={sp.rest_sec} on={(v) => setSp({ rest_sec: v })} /></label>
+            <label className="text-sm">Extra time button on the clock (m:ss)<Time sec={sp.extra_time_sec} on={(v) => setSp({ extra_time_sec: v })} /></label>
             <label className="text-sm">Max points a round (0 = no limit)<Num v={sp.max_points_per_round} min={0} on={(v) => setSp({ max_points_per_round: v })} /></label>
           </div>
           <table className="tbl"><thead><tr><th>Round</th><th>Time (m:ss)</th><th>Extra round (only if tied)</th><th /></tr></thead>
@@ -115,6 +116,18 @@ export function TemplateBuilder({ process, initial, tieBreaks }: { process: stri
               <label key={t.value} className="flex items-center gap-1"><input type="checkbox" checked={sp.tie_breaks.includes(t.value)}
                 onChange={(e) => setSp({ tie_breaks: e.target.checked ? [...sp.tie_breaks, t.value] : sp.tie_breaks.filter((x) => x !== t.value) })} /> {t.label}
                 {sp.tie_breaks.includes(t.value) && <span className="rounded bg-slate-200 px-1 text-xs">{sp.tie_breaks.indexOf(t.value) + 1}</span>}</label>))}</div>
+          </div>
+        </div>
+      )}
+
+      {process === 'SKILL_SPARRING' && (
+        <div className="card" data-combine>
+          <h2 className="h2 mb-1">Individual score in the sparring</h2>
+          <p className="mb-2 text-sm text-slate-500">Everyone performs the skills above first; when that is over the fixtures are made by slot number. Each bout opens with the participant&apos;s individual score.</p>
+          <div className="grid gap-3 text-sm sm:grid-cols-3">
+            <label>Individual score in the bout<select className="input" value={cb.carry} onChange={(e) => setCb({ carry: e.target.value as 'ADD' | 'FACTOR' | 'NONE' })}>
+              <option value="ADD">Opening marks as it is (e.g. 15 → 15)</option><option value="FACTOR">Opening marks × a factor</option><option value="NONE">Not carried (shown separately)</option></select></label>
+            {cb.carry === 'FACTOR' && <label>Factor<Num v={cb.factor} step={0.05} min={0} on={(v) => setCb({ factor: v })} /></label>}
           </div>
         </div>
       )}
