@@ -128,9 +128,11 @@ export async function saveSkillSheet(ccId: string, entryId: string, fd: FormData
         if (m === null) complete = false; else marks.push(m);
       }
       await tx`update cmp_entry set skill_score = ${complete ? skillTotal(d.cfg!, marks) : null}, skill_done_flag = ${complete ? 'Y' : 'N'} where id = ${entryId}`;
+      await tx`update cmp_comp_category set status_code = 'RUNNING' where id = ${ccId} and status_code = 'OPEN'`;
+      await tx`update cmp_competition set status_code = 'IN_PROGRESS' where id = ${d.k.competition_id} and status_code = 'PUBLISHED'`;
     });
     const total = skillTotal(d.cfg!, marks);
-    return { to: dayUrl(d), msg: complete ? `Saved – skill score ${total} (${d.cfg!.skill_total === 'AVERAGE' ? 'average' : 'sum'} of ${marks.length} skill${marks.length === 1 ? '' : 's'}).` : `Saved – some sections are still empty${marks.length ? ` (${marks.length} of ${skills.length} skills complete)` : ''}.` };
+    return { to: o._stay ? `/competitions/${d.k.competition_id}/skill/${entryId}${o._stay !== '1' ? `#${o._stay}` : ''}` : dayUrl(d), msg: complete ? `Saved – skill score ${total} (${d.cfg!.skill_total === 'AVERAGE' ? 'average' : 'sum'} of ${marks.length} skill${marks.length === 1 ? '' : 's'}).` : `Saved – some sections are still empty${marks.length ? ` (${marks.length} of ${skills.length} skills complete)` : ''}.` };
   });
 }
 
@@ -179,6 +181,22 @@ export async function saveBout(ccId: string, boutId: string, fd: FormData) {
     let dqReason = o.dq_reason || null;
     if (!dq && sp.warnings.enabled && sp.warnings.max > 0) for (const [side] of sides) if (totals[side].warnings >= sp.warnings.max) { dq = side; dqReason = 'WARNINGS'; }
     if (dq && !dqReason) throw new Error('Choose the reason for the disqualification');
+    // scores only (the bout goes on): no winner yet – the winner is announced with the “Announce winner” button
+    if (o.announce !== '1') {
+      const sum = (t: typeof totals.RED) => t.regular + (t.byExtra.length ? t.byExtra[t.byExtra.length - 1] : 0);
+      const rt = sum(totals.RED), bt = sum(totals.BLUE);
+      await sql.begin(async (tx) => {
+        await tx`delete from cmp_bout_score where bout_id = ${boutId}`;
+        for (const r of rowsToSave) await tx`insert into cmp_bout_score (bout_id, side, round_key, sub_flag, points, negative, negative_reason, warnings) values (${boutId}, ${r.side}, ${r.round}, ${r.sub}, ${r.points}, ${r.negative}, ${r.reason}, ${r.warnings})`;
+        await tx`update cmp_bout set status_code = 'LIVE', red_total = ${rt}, blue_total = ${bt}, winner_entry_id = null, draw_flag = 'N', decided_by = null, tie_break_code = null,
+          disqualified_entry_id = ${dq ? (dq === 'RED' ? b.red_entry_id : b.blue_entry_id) : null}, disqualify_reason = ${dq ? dqReason : null}, started_at = coalesce(started_at, now()), scored_by = ${u.username}, scored_at = now() where id = ${boutId}`;
+        await tx`update cmp_entry set status_code = 'REGISTERED' where id in ${tx([b.red_entry_id, b.blue_entry_id])} and status_code in ('ELIMINATED', 'DISQUALIFIED')`;
+        await tx`update cmp_comp_category set status_code = 'RUNNING' where id = ${ccId} and status_code = 'OPEN'`;
+        await tx`update cmp_competition set status_code = 'IN_PROGRESS' where id = ${d.k.competition_id} and status_code = 'PUBLISHED'`;
+      });
+      const lead = rt === bt ? 'level' : `${rt > bt ? sp.colors[0].name : sp.colors[1].name} leads by ${Math.abs(Math.round((rt - bt) * 100) / 100)}`;
+      return { to: `/competitions/${d.k.competition_id}/bout/${boutId}`, msg: `Scores saved – ${rt} : ${bt} (${lead}). Press “Announce winner” when the bout is over.` };
+    }
     const R = totals.RED, Bl = totals.BLUE;
     let winner: string | null = null, decided = 'POINTS', tie: string | null = null, draw = false;
     let redTotal = R.regular, blueTotal = Bl.regular;

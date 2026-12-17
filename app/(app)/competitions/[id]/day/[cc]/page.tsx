@@ -41,10 +41,10 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
     <tr data-bout={b.id}>
       <td className="text-xs text-slate-500">#{b.bout_no}</td>
       <td className={String(b.winner_entry_id) === String(b.red_entry_id) ? 'font-bold' : ''}><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[0].hex }} />{name(b.red_entry_id)} <span className="text-xs text-slate-400">{slot(b.red_entry_id) ? `#${slot(b.red_entry_id)}` : ''}</span></td>
-      <td className="text-center">{b.bye_flag === 'Y' ? <Badge color="gray">Bye</Badge> : b.status_code === 'DONE' ? <b>{Number(b.red_total)} : {Number(b.blue_total)}</b> : 'v'}</td>
+      <td className="text-center">{b.bye_flag === 'Y' ? <Badge color="gray">Bye</Badge> : b.status_code === 'DONE' ? <b>{Number(b.red_total)} : {Number(b.blue_total)}</b> : b.status_code === 'LIVE' ? <><span className="tabular-nums">{Number(b.red_total ?? 0)} : {Number(b.blue_total ?? 0)}</span> <Badge color="amber">live</Badge></> : 'v'}</td>
       <td className={String(b.winner_entry_id) === String(b.blue_entry_id) ? 'font-bold' : ''}>{b.blue_entry_id ? <><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[1].hex }} />{name(b.blue_entry_id)} <span className="text-xs text-slate-400">{slot(b.blue_entry_id) ? `#${slot(b.blue_entry_id)}` : ''}</span></> : '—'}</td>
-      <td className="text-sm">{b.bye_flag === 'Y' ? 'goes through' : b.draw_flag === 'Y' ? 'Draw' : b.winner_entry_id ? <>{name(b.winner_entry_id)}{b.decided_by === 'DISQUALIFICATION' ? ' (DQ)' : b.decided_by === 'TIE_BREAK' ? ` (${String(b.tie_break_code ?? '').toLowerCase()})` : ''}</> : ''}</td>
-      <td>{b.bye_flag !== 'Y' && scorer && <Link className={`btn btn-sm ${b.status_code === 'DONE' ? '' : 'btn-primary'}`} href={`/competitions/${id}/bout/${b.id}`}>{b.status_code === 'DONE' ? 'View / correct' : 'Score'}</Link>}</td>
+      <td className="text-sm">{b.bye_flag === 'Y' ? 'goes through' : b.status_code === 'LIVE' ? <span className="text-slate-500">in progress</span> : b.draw_flag === 'Y' ? 'Draw' : b.winner_entry_id ? <>{name(b.winner_entry_id)}{b.decided_by === 'DISQUALIFICATION' ? ' (DQ)' : b.decided_by === 'TIE_BREAK' ? ` (${String(b.tie_break_code ?? '').toLowerCase()})` : ''}</> : ''}</td>
+      <td>{b.bye_flag !== 'Y' && scorer && <Link className={`btn btn-sm ${b.status_code === 'DONE' ? '' : 'btn-primary'}`} href={`/competitions/${id}/bout/${b.id}`}>{b.status_code === 'DONE' ? 'View / correct' : b.status_code === 'LIVE' ? 'Continue' : 'Score'}</Link>}</td>
     </tr>
   );
 

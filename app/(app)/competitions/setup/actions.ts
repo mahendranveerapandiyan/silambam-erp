@@ -2,6 +2,7 @@
 import { sql } from '@/lib/db';
 import { requirePriv } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
+import { imageToPng } from '@/lib/images';
 import { CATEGORY_FIELDS, OPERATORS } from '@/lib/tournament';
 import { sanitizeConfig, configProblems, defaultConfig, PROCESSES } from '@/lib/cmpConfig';
 
@@ -60,7 +61,9 @@ export async function saveTeam(id: string | null, fd: FormData) {
     if (!o.name) throw new Error('Enter the team name');
     const [dup] = await sql`select 1 from cmp_team where enterprise_id = ${u.enterpriseId} and sport_id = ${s.id} and lower(name) = lower(${o.name}) and id <> ${id ?? 0}`;
     if (dup) throw new Error(`There is already a ${s.name} team called ${o.name}`);
-    const v = { sport_id: s.id, name: o.name, code: o.code, colour: /^#[0-9a-f]{6}$/i.test(o.colour ?? '') ? o.colour : null, coach: o.coach, active_flag: yn(o.active_flag), last_updated_by: u.username, last_update_date: new Date() };
+    const logo = await imageToPng(fd.get('logo'), 400);
+    const v = { sport_id: s.id, name: o.name, code: o.code, colour: /^#[0-9a-f]{6}$/i.test(o.colour ?? '') ? o.colour : null, coach: o.coach, active_flag: yn(o.active_flag), last_updated_by: u.username, last_update_date: new Date(),
+      ...(logo ? { logo_mime: logo.mime, logo_data: logo.data } : {}) };
     if (id) await sql`update cmp_team set ${sql(v)} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
     else await sql`insert into cmp_team ${sql({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })}`;
     return { msg: `Team ${o.name} saved for ${s.name}.` };

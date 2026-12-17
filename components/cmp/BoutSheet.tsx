@@ -9,12 +9,13 @@ import { useState } from 'react';
 
 type Opt = { value: string; label: string };
 type Cell = { points: string; negative: string; reason: string; warnings: string };
-type Side = { key: 'RED' | 'BLUE'; color: { name: string; hex: string }; name: string; detail: string; sub: string | null; carry: number; carryLabel: string | null };
+type Side = { key: 'RED' | 'BLUE'; color: { name: string; hex: string }; name: string; detail: string; sub: string | null; carry: number; carryLabel: string | null;
+  photo: string | null; teamName: string | null; teamLogo: string | null; form: number };
 
-export function BoutSheet({ sides, rounds, allowSub, negative, warnings, initial, dq, dqReasonInit, tieInit, tieMethodInit, negReasons, dqReasons, tieBreaks, pointsStage, readOnly }: {
+export function BoutSheet({ sides, rounds, allowSub, negative, warnings, initial, dq, dqReasonInit, tieInit, tieMethodInit, negReasons, dqReasons, tieBreaks, pointsStage, readOnly, announced }: {
   sides: Side[]; rounds: { key: string; name: string; extra: boolean }[]; allowSub: boolean; negative: { enabled: boolean; max: number; reason_required: boolean };
   warnings: { enabled: boolean; max: number }; initial: Record<string, Cell>; dq: string; dqReasonInit: string; tieInit: string; tieMethodInit: string;
-  negReasons: Opt[]; dqReasons: Opt[]; tieBreaks: Opt[]; pointsStage: boolean; readOnly?: boolean;
+  negReasons: Opt[]; dqReasons: Opt[]; tieBreaks: Opt[]; pointsStage: boolean; readOnly?: boolean; announced: string | null;
 }) {
   const [cells, setCells] = useState<Record<string, Cell>>(initial);
   const [dqSide, setDq] = useState(dq);
@@ -33,10 +34,25 @@ export function BoutSheet({ sides, rounds, allowSub, negative, warnings, initial
   const tied = !dqSide && regular(R) === regular(B) && extras(R) === extras(B);
   const leader = dqSide ? (dqSide === 'RED' ? B : R) : total(R) === total(B) ? null : total(R) > total(B) ? R : B;
   const dis = readOnly;
+  // winning chance (an estimate): the current lead weighed against the rounds still to fight, plus earlier wins in this category
+  const played = (r: { key: string }) => sides.some((sd) => subs.some((x) => { const c = get(k(sd.key, r.key, x)); return c.points !== '' || c.negative !== ''; }));
+  const left = rounds.filter((r) => !r.extra && !played(r)).length;
+  const diff = total(R) - total(B) + 0.5 * (R.form - B.form);
+  const pRed = dqSide ? (dqSide === 'RED' ? 0 : 100) : Math.round(100 / (1 + Math.exp(-diff / (1.5 + 2 * left))));
+  const lead = Math.abs(Math.round((total(R) - total(B)) * 100) / 100);
 
   const head = (sd: Side) => (
     <th key={sd.key} style={{ background: sd.color.hex, color: '#fff', textTransform: 'none', letterSpacing: 0 }}>
-      <div className="text-lg font-bold uppercase" style={{ color: '#fff' }}>{sd.color.name}</div><div className="text-base font-semibold" style={{ color: '#fff' }}>{sd.name}</div>
+      <div className="flex items-center justify-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {sd.photo ? <img src={sd.photo} alt="" className="h-16 w-16 rounded-full border-2 border-white object-cover" data-photo /> : sd.teamLogo ? null : <span className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-white/70 text-xl font-bold" style={{ color: '#fff' }}>{sd.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {sd.teamLogo && <img src={sd.teamLogo} alt="" className="h-16 w-16 rounded bg-white object-contain p-0.5" data-team-logo />}
+        <div className="text-left">
+          <div className="text-lg font-bold uppercase" style={{ color: '#fff' }}>{sd.color.name}</div><div className="text-base font-semibold" style={{ color: '#fff' }}>{sd.name}</div>
+          {sd.teamName && sd.teamName !== sd.name && <div className="text-sm font-medium" style={{ color: '#fff' }}>{sd.teamName}</div>}
+        </div>
+      </div>
       <div className="text-xs" style={{ color: 'rgba(255,255,255,.9)' }}>{sd.detail}</div>
       {sd.sub && <div className="text-xs" style={{ color: 'rgba(255,255,255,.9)' }}>SUB: {sd.sub}</div>}
     </th>
@@ -83,16 +99,28 @@ export function BoutSheet({ sides, rounds, allowSub, negative, warnings, initial
           {dqSide && <select name="dq_reason" defaultValue={dqReasonInit} disabled={dis} className="input mt-2" required><option value="">— reason (required) —</option>{dqReasons.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}
         </div>
         <div className="rounded border border-slate-200 p-3 text-sm">
-          {tied ? <>
+          {tied && left === 0 && !announced ? <>
             <div className="mb-1 font-medium">{pointsStage ? 'Tied – a draw, unless decided:' : 'Tied after all rounds – decide by:'}</div>
             <select name="tie_method" defaultValue={tieMethodInit || tieBreaks[0]?.value} disabled={dis} className="input mb-2">{tieBreaks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
             <div className="flex flex-wrap gap-3">
               {pointsStage && <label className="flex items-center gap-1"><input type="radio" name="tie_winner" value="" checked={!tie} disabled={dis} onChange={() => setTie('')} /> Draw</label>}
-              {sides.map((s) => <label key={s.key} className="flex items-center gap-1"><input type="radio" name="tie_winner" value={s.key} checked={tie === s.key} disabled={dis} required={!pointsStage} onChange={() => setTie(s.key)} /> {s.color.name} won (e.g. the toss)</label>)}
+              {sides.map((s) => <label key={s.key} className="flex items-center gap-1"><input type="radio" name="tie_winner" value={s.key} checked={tie === s.key} disabled={dis} onChange={() => setTie(s.key)} /> {s.color.name} won (e.g. the toss)</label>)}
             </div>
-          </> : <div className="text-base">{leader ? <>Winner: <b style={{ color: leader.color.hex }}>{leader.color.name} – {leader.name}</b>{dqSide ? ' (opponent disqualified)' : ''}</> : '—'}</div>}
+          </> : <div className="text-base" data-lead>{announced ? <>Winner: <b>{announced}</b></> : leader ? <>Lead by: <b style={{ color: leader.color.hex }}>{leader.name}</b>{dqSide ? ' (opponent disqualified)' : ` (+${lead})`}</> : 'Level – no one leads'}</div>}
         </div>
       </div>
+      <div className="rounded border border-slate-200 p-3 text-sm" data-chance>
+        <div className="mb-1 flex justify-between font-medium"><span style={{ color: R.color.hex }}>{R.name} {pRed}%</span><span className="text-xs font-normal text-slate-500">winning chance (estimate)</span><span style={{ color: B.color.hex }}>{100 - pRed}% {B.name}</span></div>
+        <div className="flex h-3 overflow-hidden rounded-full"><div style={{ width: `${pRed}%`, background: R.color.hex }} /><div style={{ width: `${100 - pRed}%`, background: B.color.hex }} /></div>
+        <div className="mt-1 text-xs text-slate-500">From the current score, the {left} regular round(s) still to fight{R.form || B.form ? ' and earlier wins in this category' : ''}.</div>
+      </div>
+      {!dis && (
+        <div className="flex flex-wrap justify-end gap-2">
+          <button className="btn">Save scores</button>
+          <button name="announce" value="1" className="btn btn-primary" data-announce
+            onClick={(e) => { if (tied && !tie && !pointsStage) { e.preventDefault(); alert('The bout is tied – choose who won the tie-break (e.g. the toss) first.'); } }}>Announce winner</button>
+        </div>
+      )}
     </div>
   );
 }

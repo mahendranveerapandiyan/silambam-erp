@@ -28,6 +28,16 @@ export default async function Competition({ params, searchParams }: { params: Pr
         from cmp_arena_staff st where st.competition_arena_id = ca.id) staff
     from cmp_competition_arena ca join cmp_arena a on a.id = ca.arena_id where ca.competition_id = ${id} order by a.name`;
   const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results']];
+  // progress of each category: the stage and round being played, bouts scored, skills evaluated
+  const progress = tab === 'day' ? await sql`select cc.id,
+      (select json_build_object('stage', b.stage_no, 'round', b.round_no) from cmp_bout b where b.comp_category_id = cc.id order by b.stage_no desc, b.round_no desc limit 1) last,
+      (select count(*) from cmp_bout b where b.comp_category_id = cc.id and b.bye_flag = 'N')::int bouts,
+      (select count(*) from cmp_bout b where b.comp_category_id = cc.id and b.bye_flag = 'N' and b.status_code = 'DONE')::int done,
+      (select count(*) from cmp_bout b where b.comp_category_id = cc.id and b.status_code = 'LIVE')::int live,
+      (select count(*) from cmp_entry e where e.comp_category_id = cc.id and e.status_code <> 'WITHDRAWN' and exists (select 1 from cmp_skill_score x where x.entry_id = e.id))::int skill_started,
+      (select count(*) from cmp_entry e where e.comp_category_id = cc.id and e.status_code <> 'WITHDRAWN' and e.skill_done_flag = 'Y')::int skill_done,
+      (select json_agg(json_build_object('no', st.stage_no, 'name', st.name) order by st.stage_no) from cmp_tournament_stage st where st.type_id = coalesce(cc.tournament_type_id, ${c.tournament_type_id})) stages
+    from cmp_comp_category cc where cc.competition_id = ${id}` : [];
   const results = tab === 'results' ? await sql`select e.comp_category_id, e.final_position, e.skill_score,
       coalesce(t.name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name
     from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id left join cmp_team t on t.id = e.team_id
@@ -60,8 +70,18 @@ export default async function Competition({ params, searchParams }: { params: Pr
         <div className="card" data-day>
           <table className="tbl"><thead><tr><th>Category</th><th>Arena</th><th>Entries</th><th>Status</th><th>Now</th><th /></tr></thead>
             <tbody>{cats.map((k) => <tr key={k.id}><td className="font-medium">{k.name}</td><td>{k.arena_name ?? '—'}</td><td>{k.entries}</td>
-              <td><Badge color={k.status_code === 'COMPLETED' ? 'purple' : k.status_code === 'RUNNING' ? 'blue' : 'gray'}>{k.status_code === 'OPEN' ? 'Not started' : k.status_code}</Badge></td>
-              <td className="text-sm">{k.status_code === 'RUNNING' ? `level ${k.current_stage}` : ''}</td>
+              {(() => {
+                const p = progress.find((x) => String(x.id) === String(k.id));
+                const started = k.status_code !== 'OPEN' || (p && (p.bouts > 0 || p.skill_started > 0));
+                const label = k.status_code === 'COMPLETED' ? 'Completed' : started ? 'Running' : 'Not started';
+                const stageName = p?.last ? (p.stages ?? []).find((x: { no: number }) => x.no === p.last.stage)?.name ?? `Level ${p.last.stage}` : null;
+                const now = k.status_code === 'COMPLETED' ? 'Results out' : [
+                  p?.last && `${(p.stages ?? []).length > 1 ? `${stageName} · ` : ''}Round ${p.last.round}`,
+                  p?.bouts ? `${p.done} of ${p.bouts} bouts scored${p.live ? ` · ${p.live} live` : ''}` : null,
+                  p?.skill_started ? `skills: ${p.skill_done} of ${k.entries} evaluated` : null,
+                ].filter(Boolean).join(' · ');
+                return <><td><Badge color={label === 'Completed' ? 'purple' : label === 'Running' ? 'blue' : 'gray'}>{label}</Badge></td><td className="text-sm" data-now>{now}</td></>;
+              })()}
               <td><Link className="btn btn-sm btn-primary" href={`/competitions/${id}/day/${k.id}`}>Open</Link></td></tr>)}</tbody></table>
           <p className="mt-2 text-sm text-slate-500">Open a category to enter slot numbers, make the fixtures, evaluate skills and score bouts (with the round timer).</p>
         </div>

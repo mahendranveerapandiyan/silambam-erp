@@ -42,13 +42,13 @@ export default async function CompetitionSetup({ searchParams }: { searchParams:
     </>;
   } else if (tab === 'arenas' || tab === 'teams') {
     const rows = tab === 'arenas' ? await sql`select * from cmp_arena where enterprise_id = ${u.enterpriseId} and sport_id = ${sportId || 0} order by name`
-      : await sql`select * from cmp_team where enterprise_id = ${u.enterpriseId} and sport_id = ${sportId || 0} order by name`;
+      : await sql`select id, enterprise_id, sport_id, name, code, colour, coach, active_flag, logo_data is not null has_logo, extract(epoch from last_update_date)::bigint v from cmp_team where enterprise_id = ${u.enterpriseId} and sport_id = ${sportId || 0} order by name`;
     const cur = rows.find((x) => String(x.id) === edit);
     const what = tab === 'arenas' ? 'arena' : 'team';
     body = <>
       <SportPick />
       <div className="card mb-4"><table className="tbl"><thead><tr><th>{tab === 'arenas' ? 'Arena' : 'Team'}</th><th>{tab === 'arenas' ? 'Location' : 'Code / Coach'}</th><th>Status</th><th /></tr></thead>
-        <tbody>{rows.map((x) => <tr key={x.id}><td className="font-medium">{x.colour && <span className="mr-1 inline-block h-3 w-3 rounded-full align-middle" style={{ background: x.colour }} />}{x.name}</td>
+        <tbody>{rows.map((x) => <tr key={x.id}><td className="font-medium">{/* eslint-disable-next-line @next/next/no-img-element */}{x.has_logo && <img src={`/api/team-logo/${x.id}?v=${x.v}`} alt="" className="mr-2 inline-block h-7 w-7 rounded object-contain align-middle" />}{x.colour && <span className="mr-1 inline-block h-3 w-3 rounded-full align-middle" style={{ background: x.colour }} />}{x.name}</td>
           <td>{tab === 'arenas' ? x.location : [x.code, x.coach].filter(Boolean).join(' · ')}</td><td><Active v={x.active_flag} /></td><td><Link className="link" href={`${back}&edit=${x.id}`}>Edit</Link></td></tr>)}</tbody></table>
         {!rows.length && <Empty>No {what}s for {sportName} yet.</Empty>}</div>
       <form action={(tab === 'arenas' ? saveArena : saveTeam).bind(null, cur ? String(cur.id) : null)} className="card grid gap-3 sm:grid-cols-4" key={`${tab}-${edit ?? 'new'}`}>
@@ -62,6 +62,7 @@ export default async function CompetitionSetup({ searchParams }: { searchParams:
           <Field label="Short code"><input name="code" defaultValue={cur?.code ?? ''} className="input" /></Field>
           <Field label="Coach / manager"><input name="coach" defaultValue={cur?.coach ?? ''} className="input" /></Field>
           <Field label="Colour"><input type="color" name="colour" defaultValue={cur?.colour ?? '#7a1f1f'} className="input !h-10 !p-1" /></Field>
+          <Field label={cur?.has_logo ? 'Logo (upload to replace)' : 'Logo'}><input type="file" name="logo" accept="image/*" className="input" /></Field>
         </>}
         <ActiveSel v={cur?.active_flag} />
         <div className="self-end"><button className="btn btn-primary">Save</button>{cur && <Link href={back} className="btn ml-2">Cancel</Link>}</div>

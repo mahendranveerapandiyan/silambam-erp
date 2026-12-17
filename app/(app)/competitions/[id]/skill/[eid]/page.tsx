@@ -40,7 +40,7 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
         {skills.map((s) => {
           const neg = val(s.key, '_neg');
           return (
-            <div key={s.key} className="card" data-skill-sheet={s.name}>
+            <div key={s.key} id={s.key} className="card scroll-mt-24" data-skill-sheet={s.name}>
               <div className="mb-2 flex items-center justify-between"><h2 className="h2">{s.name}</h2><span className="text-sm text-slate-500">{marks[s.key] !== undefined && marks[s.key] !== null ? <b className="mr-2 text-lg text-slate-900" data-mark>{marks[s.key]} / {s.max_marks}</b> : `marked out of ${s.max_marks}`}{s.time_sec ? ` · max time ${fmtTime(s.time_sec)}` : ''}</span></div>
               <table className="tbl"><thead><tr><th>Section</th><th>Weight</th><th>Score</th></tr></thead>
                 <tbody>{s.sections.map((x) => {
@@ -56,6 +56,7 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
                 {s.negative.enabled && <NegativeInput name={`n_${s.key}`} reasonName={`nr_${s.key}`} min={s.negative.min} max={s.negative.max} reasonRequired={s.negative.reason_required} reasons={reasons} disabled={!scorer}
                   value={neg?.negative === null || neg?.negative === undefined ? '' : String(Number(neg.negative))} reason={neg?.negative_reason ?? ''} />}
                 <label>Time taken (seconds)<input name={`t_${s.key}`} type="number" min={0} defaultValue={neg?.time_taken_sec ?? ''} disabled={!scorer} className="input !w-28" /></label>
+                {scorer && <button name="_stay" value={s.key} className="btn btn-primary ml-auto" data-save-skill>Save {s.name}</button>}
               </div>
             </div>
           );
@@ -65,7 +66,7 @@ export default async function SkillSheet({ params, searchParams }: { params: Pro
             <tbody><tr>{skills.map((s) => <td key={s.key} className="text-right tabular-nums">{marks[s.key] ?? '—'}</td>)}<td className="text-right text-lg font-bold">{e.skill_score ?? '—'}</td></tr></tbody></table>
           <p className="mt-1 text-xs text-slate-500">{totalLabel} = {d.cfg.skill_total === 'AVERAGE' ? 'average' : 'sum'} of the skills (set on the evaluation template). Saved values – press Save to update.</p>
         </div>
-        {scorer && <div className="flex justify-end"><button className="btn btn-primary">Save scores</button></div>}
+        {scorer && <div className="flex justify-end gap-2"><button name="_stay" value="1" className="btn">Save</button><button className="btn btn-primary">Save &amp; back to the category</button></div>}
       </form>
     </div>
   );

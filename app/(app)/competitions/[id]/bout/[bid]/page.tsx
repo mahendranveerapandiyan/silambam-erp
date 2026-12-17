@@ -23,11 +23,17 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const sp = d.cfg.sparring;
   const ents = new Map((await entriesOf(String(d.k.id))).map((e) => [String(e.id), e]));
   const seq = d.process === 'OPTION' && d.cfg.combine.mode === 'SEQUENCE' && d.cfg.combine.first === 'SKILL';
+  const extra = new Map((await sql`select e.id, e.person_id, e.team_id, t.name team_name, t.logo_data is not null has_logo,
+      exists (select 1 from person_photo ph where ph.person_id = e.person_id) has_photo,
+      (select count(*) from cmp_bout x where x.comp_category_id = e.comp_category_id and x.status_code = 'DONE' and x.bye_flag = 'N' and x.winner_entry_id = e.id and x.id <> ${bid})::int wins
+    from cmp_entry e left join cmp_team t on t.id = e.team_id where e.id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
   const side = (key: 'RED' | 'BLUE', eid: unknown, color: { name: string; hex: string }) => {
     const e = ents.get(String(eid));
+    const x = extra.get(String(eid));
     const skillNames = e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
     return { key, color, name: e?.name ?? '?', detail: [e?.slot_no ? `Slot ${e.slot_no}` : null, e?.team_name ? e.members : e?.assignment_number].filter(Boolean).join(' · '),
-      sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null };
+      sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null,
+      photo: x?.has_photo ? `/api/photo/${x.person_id}` : null, teamName: x?.team_name ?? null, teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
   };
   const scores = await sql`select * from cmp_bout_score where bout_id = ${bid}`;
   const initial = Object.fromEntries(scores.map((r) => [`${r.side}_${r.round_key}_${r.sub_flag}`, {
@@ -49,8 +55,8 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
         <BoutSheet sides={[side('RED', b.red_entry_id, sp.colors[0]), side('BLUE', b.blue_entry_id, sp.colors[1])]} rounds={sp.rounds} allowSub={sp.allow_sub && d.k.competition_type === 'TEAM'}
           negative={sp.negative} warnings={sp.warnings} initial={initial} dq={b.disqualified_entry_id ? (String(b.disqualified_entry_id) === String(b.red_entry_id) ? 'RED' : 'BLUE') : ''} dqReasonInit={b.disqualify_reason ?? ''}
           tieInit={b.decided_by === 'TIE_BREAK' ? winnerSide : ''} tieMethodInit={b.tie_break_code ?? ''} negReasons={await L('CMP_NEGATIVE_REASON')} dqReasons={await L('CMP_DISQUALIFY_REASON')}
-          tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer} />
-        {scorer && <div className="flex justify-end"><button className="btn btn-primary">Save result</button></div>}
+          tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer}
+          announced={b.status_code === 'DONE' ? (b.draw_flag === 'Y' ? `Draw ${Number(b.red_total)} : ${Number(b.blue_total)}` : `${ents.get(String(b.winner_entry_id))?.name ?? '?'} (${Number(b.red_total)} : ${Number(b.blue_total)})`) : null} />
       </form>
     </div>
   );
