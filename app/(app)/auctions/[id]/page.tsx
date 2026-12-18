@@ -8,7 +8,7 @@ import { PageHeader, Flash, Back, Badge, Field, Tabs, Empty, type SP, s } from '
 import { ConfirmButton } from '@/components/client';
 import {
   saveAuctionRules, saveAuctionCategories, saveAuctionTeam, removeAuctionTeam, randomCoOwners, fillAuctionPool, savePool, retainPlayer,
-  playerAction, assignUnsold, nextRound, closeAuctionAction, reopenAuction, addAuctionMark, deleteAuctionMark, notifyOwners,
+  playerAction, assignUnsold, nextRound, closeAuctionAction, reopenAuction, addAuctionMark, deleteAuctionMark, notifyOwners, resetAuction, deleteAuction,
 } from '../actions';
 
 const STATUS_COLOR: Record<string, string> = { DRAFT: 'gray', LIVE: 'green', PAUSED: 'amber', CLOSED: 'purple' };
@@ -92,6 +92,26 @@ export default async function Auction({ params, searchParams }: { params: Promis
               <td><input name={`bnat_${k.id}`} type="number" min="0" defaultValue={k.base_national ?? 400} className="input w-20" /></td><td><input name={`bint_${k.id}`} type="number" min="0" defaultValue={k.base_international ?? 500} className="input w-20" /></td>
               <td><input type="checkbox" name={`m_${k.id}`} value="Y" defaultChecked={k.chosen ? k.mandatory_flag === 'Y' : true} /></td></tr>)}</tbody></table>
           {w && <button className="btn btn-primary mt-3">Save categories</button>}
+        </form>
+      </div>}
+
+      {tab === 'rules' && w && <div className="mt-4 grid gap-4 lg:grid-cols-2" data-danger>
+        <form action={resetAuction.bind(null, id)} className="card space-y-2 border-amber-300" data-reset>
+          <Back to={back} />
+          <h2 className="h2">Reset auction</h2>
+          <p className="text-sm">Back to draft: all bids, sales and retentions are undone (credits restored), the auction’s fair play marks are removed and players no longer play for a team.</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="keep_pool" value="Y" defaultChecked /> Keep the player pool (levels and base credits)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="withdraw_entries" value="Y" /> Also withdraw the category entries the teams made on their squad pages (not yet played)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="keep_ack" value="Y" defaultChecked /> Keep the owners’ acceptance of the rules</label>
+          <ConfirmButton className="btn" message="Reset this auction? Bids, sales and retentions are undone – this cannot be reversed.">Reset auction</ConfirmButton>
+        </form>
+        <form action={deleteAuction.bind(null, id)} className="card space-y-2 border-red-300" data-delete>
+          <Back to={back} />
+          <h2 className="h2 text-red-700">Delete auction</h2>
+          <p className="text-sm">Removes the auction with its pool, bids, owners and fair play marks. Players no longer play for a team. The competition and its entries stay.</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="withdraw_entries" value="Y" /> Also withdraw the category entries the teams made (not yet played)</label>
+          <Field label={`Type the auction name to confirm: ${a.name}`}><input name="confirm_name" required className="input" autoComplete="off" /></Field>
+          <ConfirmButton className="btn btn-danger" message={`Delete ${a.name}? This cannot be undone.`}>Delete auction</ConfirmButton>
         </form>
       </div>}
 

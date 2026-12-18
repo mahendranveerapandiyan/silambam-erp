@@ -464,3 +464,62 @@ export async function saveSquadEntries(id: string, teamId: string, fd: FormData)
     return { msg: `Saved: ${added} entry(ies) added${removed ? `, ${removed} withdrawn` : ''}${fees ? ` · fee added for ${fees}` : ''}.${kept.length ? ` Kept (already played): ${kept.join(', ')}.` : ''}` };
   });
 }
+
+// ------------------------------------------------------------------ reset / delete
+/** Undo the team ownership of every player of the auction (entries no longer play for a team). */
+async function releasePlayers(tx: any, a: any, withdrawEntries: boolean) {
+  const owned = await tx`select id from cmp_auction_player where auction_id = ${a.id} and status_code in ('SOLD', 'RETAINED')`;
+  const persons = (await tx`select person_id, guest_id from cmp_auction_player where auction_id = ${a.id}`) as any[];
+  const pids = persons.filter((p) => p.person_id).map((p) => String(p.person_id)), gids = persons.filter((p) => p.guest_id).map((p) => String(p.guest_id));
+  let withdrawn = 0;
+  if (withdrawEntries) {
+    // entries the teams made on their squad pages (not yet played): individual entries playing for a team, and the teams' entries in team categories
+    const teams = (await tx`select team_id from cmp_auction_team where auction_id = ${a.id}`).map((r: any) => String(r.team_id));
+    const ents = teams.length ? await tx`select e.* from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${a.competition_id} and e.status_code <> 'WITHDRAWN'
+      and (e.play_team_id in ${tx(teams)} or e.team_id in ${tx(teams)})` : [];
+    for (const e of ents) {
+      const [used] = await tx`select 1 from cmp_bout where red_entry_id = ${e.id} or blue_entry_id = ${e.id} union all select 1 from cmp_skill_score where entry_id = ${e.id} limit 1`;
+      if (used) continue;
+      if (e.fee_demand_id) await cancelDemandIfUnpaid(tx, String(e.fee_demand_id));
+      await tx`update cmp_entry set status_code = 'WITHDRAWN' where id = ${e.id}`;
+      withdrawn++;
+    }
+  }
+  if (pids.length || gids.length) await tx`update cmp_entry e set play_team_id = null from cmp_comp_category cc where cc.id = e.comp_category_id and cc.competition_id = ${a.competition_id}
+    and (e.person_id in ${tx(pids.length ? pids : ['0'])} or e.guest_id in ${tx(gids.length ? gids : ['0'])})`;
+  return { owned: owned.length, withdrawn };
+}
+
+/** Start the auction again: bids, sales, retentions and the auction's fair play marks are removed; the pool (optionally) stays. */
+export async function resetAuction(id: string, fd: FormData) {
+  const { u, a } = await mine(id);
+  await act(backOf(fd, `/auctions/${id}`), async () => {
+    const o = formObj(fd);
+    let r = { owned: 0, withdrawn: 0 };
+    await sql.begin(async (tx) => {
+      r = await releasePlayers(tx, a, o.withdraw_entries === 'Y');
+      await tx`delete from cmp_auction_bid where auction_id = ${id}`;
+      await tx`delete from cmp_fairplay where auction_id = ${id}`;
+      if (o.keep_pool === 'Y') await tx`update cmp_auction_player set status_code = 'POOL', team_id = null, price = null, sold_at = null, round_no = 1, note = null where auction_id = ${id}`;
+      else await tx`delete from cmp_auction_player where auction_id = ${id}`;
+      await tx`update cmp_auction_team set acknowledged_at = null, acknowledged_by = null where auction_id = ${id} and ${o.keep_ack === 'Y'} = false`;
+      await tx`update cmp_auction set status_code = 'DRAFT', current_player_id = null, round_no = 1, change_seq = change_seq + 1, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
+    });
+    return { msg: `Auction reset to draft: ${r.owned} sale(s) / retention(s) undone, bids and auction fair play marks removed${o.keep_pool === 'Y' ? ', the player pool is kept' : ', the player pool is emptied'}${r.withdrawn ? `, ${r.withdrawn} squad entry(ies) withdrawn` : ''}.` };
+  });
+}
+
+/** Delete the auction (its pool, bids, teams' owners and fair play marks). */
+export async function deleteAuction(id: string, fd: FormData) {
+  const { a } = await mine(id);
+  await act(backOf(fd, `/auctions/${id}`), async () => {
+    const o = formObj(fd);
+    if ((o.confirm_name ?? '').trim() !== String(a.name).trim()) throw new Error('Type the auction name exactly to delete it');
+    await sql.begin(async (tx) => {
+      await releasePlayers(tx, a, o.withdraw_entries === 'Y');
+      await tx`update cmp_auction set previous_auction_id = null where previous_auction_id = ${id}`;
+      await tx`delete from cmp_auction where id = ${id}`;
+    });
+    return { to: '/auctions', msg: `Auction ${a.name} deleted.` };
+  });
+}
