@@ -72,7 +72,7 @@ export async function saveAuctionCategories(id: string, fd: FormData) {
       if (v.base_state < 0 || v.base_normal < 0) throw new Error('Base credits must be 0 or more');
       await sql`insert into cmp_auction_category ${sql({ auction_id: id, comp_category_id: kid, ...v })} on conflict (auction_id, comp_category_id) do update set base_state = excluded.base_state, base_normal = excluded.base_normal, mandatory_flag = excluded.mandatory_flag`;
       // players still in the pool follow the new base credit
-      await sql`update cmp_auction_player set base_credit = case when state_flag = 'Y' then ${v.base_state} else ${v.base_normal} end where auction_id = ${id} and comp_category_id = ${kid} and status_code in ('POOL', 'UNSOLD')`;
+      await sql`update cmp_auction_player set base_credit = case when state_flag = 'Y' then ${v.base_state}::numeric else ${v.base_normal}::numeric end where auction_id = ${id} and comp_category_id = ${kid} and status_code in ('POOL', 'UNSOLD')`;
     }
     return { msg: 'Categories and base credits saved.' };
   });
