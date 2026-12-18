@@ -37,6 +37,10 @@ export async function EntriesTab({ u, c, cat, back, q }: { u: SessionUser; c: Ro
   const taken = new Set(entries.map((e) => String(e.person_id)));
   const candidates = k.competition_type === 'TEAM' ? [] : pool.filter((s) => !taken.has(String(s.row.person_id))).map((s) => ({ s, e: eligible(rules, s.facts, describe) }));
   const ok = candidates.filter((x) => x.e.ok), notOk = candidates.filter((x) => !x.e.ok);
+  // team categories: members must meet the category rules and not be in another team of the category
+  const inTeams = k.competition_type === 'TEAM' ? new Set((await sql`select m.person_id from cmp_entry_member m join cmp_entry e on e.id = m.entry_id where e.comp_category_id = ${k.id} and e.status_code <> 'WITHDRAWN'`).map((r) => String(r.person_id))) : new Set<string>();
+  const memberPool = k.competition_type === 'TEAM' ? pool.filter((s) => !inTeams.has(String(s.row.person_id))).map((s) => ({ s, e: eligible(rules, s.facts, describe) })) : [];
+  const fitMembers = memberPool.filter((x) => x.e.ok).map((x) => x.s), notFit = memberPool.filter((x) => !x.e.ok);
   const teams = k.competition_type === 'TEAM' ? await sql`select t.* from cmp_competition_team ct join cmp_team t on t.id = ct.team_id where ct.competition_id = ${id}
     and not exists (select 1 from cmp_entry e where e.comp_category_id = ${k.id} and e.team_id = t.id and e.status_code <> 'WITHDRAWN') order by t.name` : [];
   const kb = `${back}&cat=${k.id}`;
@@ -127,8 +131,9 @@ export async function EntriesTab({ u, c, cat, back, q }: { u: SessionUser; c: Ro
           <h2 className="h2 sm:col-span-3">Register a team</h2>
           <label className="text-sm">Team *<select name="team_id" className="input">{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
           <label className="text-sm">Members * {k.min_members ? `(${k.min_members}–${k.max_members ?? '?'})` : ''} – Ctrl / ⌘ for several
-            <select multiple name="member_ids" className="input h-32">{pool.map((s) => <option key={s.row.person_id} value={s.row.person_id}>{s.row.full_name} ({s.row.assignment_number})</option>)}</select></label>
-          <label className="text-sm">Substitute (SUB card)<select name="sub_person_id" className="input"><option value="">—</option>{pool.map((s) => <option key={s.row.person_id} value={s.row.person_id}>{s.row.full_name}</option>)}</select></label>
+            <select multiple name="member_ids" className="input h-32">{fitMembers.map((s) => <option key={s.row.person_id} value={s.row.person_id}>{s.row.full_name} ({s.row.assignment_number})</option>)}</select></label>
+          <label className="text-sm">Substitute (SUB card)<select name="sub_person_id" className="input"><option value="">—</option>{fitMembers.map((s) => <option key={s.row.person_id} value={s.row.person_id}>{s.row.full_name}</option>)}</select></label>
+          {rules.length > 0 && <p className="muted text-sm sm:col-span-3" data-member-rules>Members must meet: {rules.map(describe).join(' and ')}.{notFit.length > 0 && <> Not eligible: {notFit.map((x) => `${x.s.row.full_name} (${x.e.why.join('; ')})`).join(', ')}.</>}</p>}
           <div className="sm:col-span-3">{teams.length ? <button className="btn btn-primary">Register team</button> : <span className="text-sm text-slate-500">All teams of this competition are registered.</span>}</div>
         </form>
       )}

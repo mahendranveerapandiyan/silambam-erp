@@ -109,9 +109,9 @@ export async function saveCategory(id: string | null, fd: FormData) {
     await sql.begin(async (tx) => {
       if (id) await tx`update cmp_category set ${tx(v)} where id = ${id} and enterprise_id = ${u.enterpriseId}`;
       else cid = String((await tx`insert into cmp_category ${tx({ ...v, enterprise_id: u.enterpriseId, created_by: u.username })} returning id`)[0].id);
-      // rules (individual categories): rows rule_field_N / rule_op_N / rule_value_N
+      // rules: rows rule_field_N / rule_op_N / rule_value_N (team categories: every member must meet them)
       await tx`delete from cmp_category_rule where category_id = ${cid}`;
-      if (type === 'INDIVIDUAL') for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 12; i++) {
         const f = o[`rule_field_${i}`], op = o[`rule_op_${i}`], val = (o[`rule_value_${i}`] ?? '').trim();
         if (!f) continue;
         if (!CATEGORY_FIELDS.some((x) => x.code === f) || !OPERATORS.some(([k]) => k === op)) throw new Error('Choose a field and a condition for each rule');

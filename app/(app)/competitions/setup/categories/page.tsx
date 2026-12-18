@@ -44,9 +44,10 @@ export default async function CmpCategories({ searchParams }: { searchParams: SP
             <tr key={c.id} className={edit?.id === c.id ? 'bg-sky-50' : ''} data-cat={c.name}>
               <td className="font-medium">{c.name}<div className="text-xs text-slate-500">{c.code}</div></td>
               <td>{c.level_no ? `${c.level_no} · ${c.level_name}` : '—'}</td><td>{typeLabel(c.competition_type)}</td>
-              <td className="text-sm">{c.competition_type === 'TEAM' ? `${c.min_teams}–${c.max_teams} teams${c.min_members ? ` · ${c.min_members}–${c.max_members ?? '?'} members each` : ''}`
-                : rulesOf(c.id).map(describe).join(' and ') || <span className="text-slate-400">everyone</span>}</td>
-              <td>{c.competition_type === 'TEAM' ? '—' : facts.filter((f) => rulesOf(c.id).every((r) => !ruleFails(r, f.facts, describe))).length}</td>
+              <td className="text-sm">{c.competition_type === 'TEAM' && <div>{`${c.min_teams}–${c.max_teams} teams${c.min_members ? ` · ${c.min_members}–${c.max_members ?? '?'} members each` : ''}`}</div>}
+                {c.competition_type === 'TEAM' && rulesOf(c.id).length > 0 && <span className="text-slate-500">members: </span>}
+                {rulesOf(c.id).map(describe).join(' and ') || <span className="text-slate-400">{c.competition_type === 'TEAM' ? 'any members' : 'everyone'}</span>}</td>
+              <td>{facts.filter((f) => rulesOf(c.id).every((r) => !ruleFails(r, f.facts, describe))).length}</td>
               <td>{c.active_flag === 'Y' ? <Badge color="green">Active</Badge> : <Badge color="gray">Inactive</Badge>}</td>
               <td><Link className="link" href={`/competitions/setup/categories?sport=${sportId}&edit=${c.id}`}>Edit</Link></td>
             </tr>))}</tbody></table>
@@ -60,8 +61,8 @@ export default async function CmpCategories({ searchParams }: { searchParams: SP
         <Field label="Competition level *"><select name="level_id" required defaultValue={edit?.level_id ?? levels[0]?.id} className="input">{levels.map((l) => <option key={l.id} value={l.id}>{l.level_no} · {l.name}</option>)}</select></Field>
         <Field label="Competition type *"><select name="competition_type" defaultValue={edit?.competition_type ?? 'INDIVIDUAL'} className="input">{COMP_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <ShowFor select="competition_type" />
-        <div className="sm:col-span-4" data-show-for-competition_type="INDIVIDUAL">
-          <div className="label mb-1">Who may enter</div>
+        <div className="sm:col-span-4" data-category-rules>
+          <div className="label mb-1">Who may enter <span className="normal-case text-slate-500" data-show-for-competition_type="TEAM">– for a team category every member (and the substitute) must meet these rules</span></div>
           <RuleRows fields={CATEGORY_FIELDS.map((f) => ({ code: f.code, label: f.label, kind: f.kind }))} operators={OPERATORS} options={options} initial={edit ? rulesOf(edit.id) : []} />
         </div>
         <div className="grid gap-3 sm:col-span-4 sm:grid-cols-4" data-show-for-competition_type="TEAM">

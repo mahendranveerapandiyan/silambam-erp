@@ -334,8 +334,21 @@ export async function registerTeam(id: string, ccId: string, fd: FormData) {
     if (sub && members.includes(sub)) throw new Error('The substitute cannot also be a regular member');
     const [cnt] = await sql`select count(*)::int n from cmp_entry where comp_category_id = ${ccId} and team_id is not null and status_code <> 'WITHDRAWN'`;
     if (k.max_teams && cnt.n >= k.max_teams) throw new Error(`${k.name} is full (${k.max_teams} teams)`);
-    const pool = new Set((await registrableStudents(u, c)).map((s) => String(s.row.person_id)));
-    if ([...members, ...(sub ? [sub] : [])].some((p) => !pool.has(p))) throw new Error('You can add only your own students');
+    const poolList = await registrableStudents(u, c);
+    const pool = new Map(poolList.map((s) => [String(s.row.person_id), s]));
+    const everyone = [...members, ...(sub ? [sub] : [])];
+    if (everyone.some((p) => !pool.has(p))) throw new Error('You can add only your own students');
+    // the category rules apply to every member and the substitute
+    const rules = (await sql`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
+    if (rules.length) {
+      const describe = await ruleNamer(u.enterpriseId);
+      const bad = everyone.map((p) => ({ s: pool.get(p)!, e: eligible(rules, pool.get(p)!.facts, describe) })).filter((x) => !x.e.ok);
+      if (bad.length) throw new Error(`Not eligible for ${k.name}: ${bad.map((x) => `${x.s.row.full_name} (${x.e.why.join('; ')})`).join(', ')}`);
+    }
+    const [busy] = await sql`select (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = m.person_id order by effective_start_date desc limit 1) name, t.name team
+      from cmp_entry_member m join cmp_entry e on e.id = m.entry_id join cmp_team t on t.id = e.team_id
+      where e.comp_category_id = ${ccId} and e.status_code <> 'WITHDRAWN' and m.person_id in ${sql(everyone)} limit 1`;
+    if (busy) throw new Error(`${busy.name} is already in ${busy.team} in ${k.name}`);
     let fees = 0;
     await sql.begin(async (tx) => {
       const [dup] = await tx`select 1 from cmp_entry where comp_category_id = ${ccId} and team_id = ${t.id} and status_code <> 'WITHDRAWN'`;
