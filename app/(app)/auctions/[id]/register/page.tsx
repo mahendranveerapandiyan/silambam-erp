@@ -36,6 +36,11 @@ export default async function RegisterPlayers({ params, searchParams }: { params
     return { x, ok: fits.filter((f) => f.e.ok).map((f) => f.k), why: fits.map((f) => `${f.k.name}: ${f.e.why.join('; ')}`).join(' · ') };
   });
   const ready = rows.filter((r) => r.ok.length), notOk = rows.filter((r) => !r.ok.length);
+  const entered = new Set((await sql`select e.comp_category_id || ':' || e.person_id k from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${c.id} and e.person_id is not null and e.status_code <> 'WITHDRAWN'`).map((r) => r.k as string));
+  const inPoolGuests = new Set(players.filter((p) => p.guest_id).map((p) => String(p.guest_id)));
+  const guests = admin ? (await sql`select e.comp_category_id, g.id, g.full_name, g.guest_number, sc.name school from cmp_entry e join cmp_guest g on g.id = e.guest_id left join cmp_school sc on sc.id = g.school_id
+    join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${c.id} and e.status_code <> 'WITHDRAWN' order by g.full_name`).filter((g) => !inPoolGuests.has(String(g.id))) : [];
+  const fmtBase = (k: any) => { const ac = acs.find((x) => String(x.comp_category_id) === String(k.id)); return ac ? `base ${Number(ac.base_normal)} · state match ${Number(ac.base_state)}` : ''; };
   const myPool = players.filter((p) => admin || mineIds.has(String(p.person_id ?? '')));
   const back = `/auctions/${id}/register${q ? `?q=${encodeURIComponent(q)}` : ''}`;
   return (
@@ -46,18 +51,33 @@ export default async function RegisterPlayers({ params, searchParams }: { params
       {!open && <div className="card mb-4 bg-amber-50 text-sm">{a.status_code === 'CLOSED' ? 'The auction is closed.' : 'The auction has started – only the auctioneer can add players now.'}</div>}
       {!cats.length && <div className="card mb-4 text-sm">The auction has no categories yet.</div>}
       {canReg && open && cats.length > 0 && (
-        <form action={registerAuctionPlayers.bind(null, id)} className="card mb-4" data-register-players>
+        <form action={registerAuctionPlayers.bind(null, id)} className="mb-4 space-y-4" data-register-players>
           <Back to={back} />
-          <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="h2 mb-0">Students who can be registered ({ready.length})</h2>
-            <span className="muted">Registering also enters the student in the competition category (and adds its fee) if not entered yet.</span></div>
-          {ready.length ? <table className="tbl text-sm"><thead><tr><th className="w-8"><CheckAll name="person_ids" /></th><th>Student</th><th>Category</th><th>Played a state match</th></tr></thead>
-            <tbody>{ready.map(({ x, ok }) => { const pid = String(x.row.person_id); return (
-              <tr key={pid} data-student={x.row.full_name}><td><input type="checkbox" name="person_ids" value={pid} /></td><td className="font-medium">{x.row.full_name}<div className="text-xs text-slate-500">{x.row.assignment_number}</div></td>
-                <td>{ok.length === 1 ? <><input type="hidden" name={`cat_${pid}`} value={String(ok[0].id)} />{ok[0].name}</> : <select name={`cat_${pid}`} className="input" defaultValue={String(ok[0].id)}>{ok.map((k) => <option key={k.id} value={String(k.id)}>{k.name}</option>)}</select>}</td>
-                <td><label className="flex items-center gap-2"><input type="checkbox" name={`state_${pid}`} value="Y" /> Yes</label></td></tr>); })}</tbody></table>
-            : <Empty>No students left to register.</Empty>}
-          {ready.length > 0 && <button className="btn btn-primary mt-3">Register ticked players</button>}
-          {notOk.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer text-slate-600">{notOk.length} not eligible for any auction category</summary>
+          <p className="muted">Every student who falls under an auction category is listed in that category. Tick the players and send them to the pool. A student not yet entered in the competition is entered (and the category fee added) when sent.</p>
+          {cats.map((k) => {
+            const list = ready.filter((r) => r.ok.some((x) => String(x.id) === String(k.id)));
+            const gs = guests.filter((g) => String(g.comp_category_id) === String(k.id));
+            const pooled = players.filter((p) => String(p.comp_category_id) === String(k.id)).length;
+            return (
+              <div key={k.id} className="card" data-category={k.name}>
+                <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="h2 mb-0">{k.name}</h2>
+                  <Badge color="blue">{list.length + gs.length} can be sent</Badge><Badge color="gray">{pooled} in the pool</Badge><span className="muted text-sm">{fmtBase(k)}</span></div>
+                {list.length || gs.length ? <table className="tbl text-sm"><thead><tr><th className="w-8"><CheckAll name={`pick_${k.id}`} /></th><th>Player</th><th>Gender / age</th><th>Competition entry</th><th>Played a state match</th></tr></thead>
+                  <tbody>
+                    {list.map(({ x, ok }) => { const pid = String(x.row.person_id); return (
+                      <tr key={pid} data-student={x.row.full_name}><td><input type="checkbox" name={`pick_${k.id}`} value={`p${pid}`} /></td>
+                        <td className="font-medium">{x.row.full_name}<div className="text-xs text-slate-500">{x.row.assignment_number}{ok.length > 1 ? ` · also fits ${ok.filter((o) => String(o.id) !== String(k.id)).map((o) => o.name).join(', ')}` : ''}</div></td>
+                        <td className="text-xs">{[x.facts.GENDER, x.facts.AGE !== null && x.facts.AGE !== undefined ? `${x.facts.AGE} yrs` : null].filter(Boolean).join(' · ')}</td>
+                        <td>{entered.has(`${k.id}:${pid}`) ? <Badge color="green">Entered</Badge> : <span className="text-xs text-slate-500">entered when sent</span>}</td>
+                        <td><label className="flex items-center gap-2"><input type="checkbox" name={`state_${k.id}_p${pid}`} value="Y" /> Yes</label></td></tr>); })}
+                    {gs.map((g) => <tr key={`g${g.id}`} data-guest={g.full_name}><td><input type="checkbox" name={`pick_${k.id}`} value={`g${g.id}`} /></td>
+                      <td className="font-medium">{g.full_name}<div className="text-xs text-slate-500">{g.guest_number} · <span className="rounded bg-amber-100 px-1 text-amber-800">Guest – {g.school}</span></div></td><td /><td><Badge color="green">Entered</Badge></td>
+                      <td><label className="flex items-center gap-2"><input type="checkbox" name={`state_${k.id}_g${g.id}`} value="Y" /> Yes</label></td></tr>)}
+                  </tbody></table> : <Empty>Nobody left to send in this category.</Empty>}
+              </div>);
+          })}
+          {ready.length + guests.length > 0 && <div className="sticky bottom-0 flex items-center gap-3 rounded-lg border bg-white p-3 shadow"><button className="btn btn-primary" data-send>Send ticked players to the pool</button><span className="muted text-sm">A player fitting two categories is ticked in one only.</span></div>}
+          {notOk.length > 0 && <details className="card text-sm"><summary className="cursor-pointer text-slate-600">{notOk.length} student(s) do not fall under any auction category</summary>
             <ul className="mt-2 list-disc pl-5">{notOk.map((r) => <li key={String(r.x.row.person_id)}>{r.x.row.full_name} – {r.why}</li>)}</ul></details>}
         </form>
       )}

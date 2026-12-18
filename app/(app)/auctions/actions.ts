@@ -308,8 +308,12 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
     if (!admin && a.status_code !== 'DRAFT') throw new Error('The auction has started – ask the auctioneer to add players');
     const c = await loadCompetition(String(a.competition_id), u.enterpriseId);
     if (!c) throw new Error('Competition not found');
-    const ids = [...new Set(fd.getAll('person_ids').map(String))];
-    if (!ids.length) throw new Error('Tick the players to register');
+    // picks: pick_<category> = p<person> (student) or g<guest> (a guest already entered in the category – admins)
+    const picks: { ccId: string; key: string }[] = [];
+    for (const [k, v] of fd.entries()) { const m = k.match(/^pick_(\d+)$/); if (m && typeof v === 'string' && /^[pg]\d+$/.test(v)) picks.push({ ccId: m[1], key: v }); }
+    if (!picks.length) throw new Error('Tick the players to send to the pool');
+    const twice = picks.find((p, i) => picks.findIndex((x) => x.key === p.key) !== i);
+    if (twice) throw new Error('A player is ticked in two categories – tick one category per player');
     const o = formObj(fd);
     const cats = (await compCategories(c)).filter((k) => k.competition_type !== 'TEAM');
     const acs = new Map((await sql`select * from cmp_auction_category where auction_id = ${id}`).map((r) => [String(r.comp_category_id), r]));
@@ -321,12 +325,24 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
     await sql.begin(async (tx) => {
       const [{ mx }] = await tx`select coalesce(max(order_no), 0)::int mx from cmp_auction_player where auction_id = ${id}`;
       let order = mx;
-      for (const pid of ids) {
+      for (const { ccId, key } of picks) {
+        const k = cats.find((x) => String(x.id) === ccId && acs.has(String(x.id)));
+        if (!k) throw new Error('That category is not in the auction');
+        const ac = acs.get(String(k.id))!;
+        const state = o[`state_${ccId}_${key}`] === 'Y' ? 'Y' : 'N';
+        const row = { auction_id: id, comp_category_id: k.id, state_flag: state, base_credit: state === 'Y' ? ac.base_state : ac.base_normal, note: `Sent to the pool by ${u.displayName}` };
+        if (key.startsWith('g')) {
+          if (!admin) throw new Error('Only admins send guest participants to the pool');
+          const gid = key.slice(1);
+          const [en] = await tx`select 1 from cmp_entry where comp_category_id = ${k.id} and guest_id = ${gid} and status_code <> 'WITHDRAWN'`;
+          if (!en) throw new Error('The guest is not entered in that category');
+          const r = await tx`insert into cmp_auction_player ${tx({ ...row, guest_id: gid, order_no: order + 1 })} on conflict do nothing returning id`;
+          if (r.length) { order++; n++; }
+          continue;
+        }
+        const pid = key.slice(1);
         const s = pool.get(pid);
         if (!s) throw new Error('You can register only your own students');
-        const ccId = o[`cat_${pid}`];
-        const k = cats.find((x) => String(x.id) === ccId && acs.has(String(x.id)));
-        if (!k) throw new Error(`${s.row.full_name}: choose an auction category`);
         const rules = (await tx`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
         const e = eligible(rules, s.facts, describe);
         if (!e.ok) throw new Error(`${s.row.full_name} cannot enter ${k.name}: ${e.why.join('; ')}`);
@@ -342,9 +358,7 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
           if (await feeFor(tx, u, c, k, pid, String(en.id))) fees++;
           regs.push({ pid, name: s.row.full_name, k });
         }
-        const ac = acs.get(String(k.id))!;
-        const state = o[`state_${pid}`] === 'Y' ? 'Y' : 'N';
-        await tx`insert into cmp_auction_player ${tx({ auction_id: id, person_id: pid, comp_category_id: k.id, state_flag: state, base_credit: state === 'Y' ? ac.base_state : ac.base_normal, order_no: ++order, note: `Registered by ${u.displayName}` })}`;
+        await tx`insert into cmp_auction_player ${tx({ ...row, person_id: pid, order_no: ++order })}`;
         n++;
       }
       await tx`update cmp_auction set change_seq = change_seq + 1 where id = ${id}`;
