@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -17,6 +18,7 @@ import { matchRules, sideInfo } from '@/lib/matchRules';
 export default async function Bout({ params, searchParams }: { params: Promise<{ id: string; bid: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_COMPETITION_PRV', 'CD_COMPETITION_SCORE_PRV']);
   const { id, bid } = await params;
+  if (!(await assertCompetitionAccess(u, id))) notFound();
   const [b] = await sql`select b.* from cmp_bout b join cmp_comp_category cc on cc.id = b.comp_category_id where b.id = ${bid} and cc.competition_id = ${id}`;
   if (!b || b.bye_flag === 'Y') notFound();
   const d = await categoryDay(String(b.comp_category_id), u.enterpriseId);

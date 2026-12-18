@@ -90,3 +90,14 @@ export async function publishAudience(c: Row) {
       or ua.person_id in (select s.person_id from cmp_arena_staff s join cmp_competition_arena ca on ca.id = s.competition_arena_id where ca.competition_id = ${c.id}))`;
   return staff.map((r) => String(r.id));
 }
+
+/** Users who may open competitions only because they are arena staff: the competitions they are assigned to (null = no limit). */
+export async function arenaOnlyCompetitions(u: SessionUser): Promise<Set<string> | null> {
+  if (!can(u, 'CD_COMPETITION_ARENA_ONLY')) return null;
+  return new Set((await sql`select distinct ca.competition_id from cmp_arena_staff s join cmp_competition_arena ca on ca.id = s.competition_arena_id where s.person_id = ${u.personId ?? '0'}`).map((r) => String(r.competition_id)));
+}
+/** Not found unless the user may open this competition. */
+export async function assertCompetitionAccess(u: SessionUser, competitionId: string) {
+  const only = await arenaOnlyCompetitions(u);
+  return !only || only.has(String(competitionId));
+}

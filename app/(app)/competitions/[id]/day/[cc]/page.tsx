@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
 import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill, skillMarks } from '@/lib/cmpDay';
@@ -14,6 +15,7 @@ const PLACE = ['', '🥇 1st', '🥈 2nd', '🥉 3rd'];
 export default async function CategoryDay({ params, searchParams }: { params: Promise<{ id: string; cc: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_COMPETITION_PRV', 'CD_COMPETITION_SCORE_PRV']);
   const { id, cc } = await params;
+  if (!(await assertCompetitionAccess(u, id))) notFound();
   const d = await categoryDay(cc, u.enterpriseId);
   if (!d || String(d.k.competition_id) !== id) notFound();
   const scorer = await canScore(u, d);

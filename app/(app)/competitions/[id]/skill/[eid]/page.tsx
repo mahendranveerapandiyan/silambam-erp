@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -15,6 +16,7 @@ import { saveSkillSheet } from '../../../dayActions';
 export default async function SkillSheet({ params, searchParams }: { params: Promise<{ id: string; eid: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_COMPETITION_PRV', 'CD_COMPETITION_SCORE_PRV']);
   const { id, eid } = await params;
+  if (!(await assertCompetitionAccess(u, id))) notFound();
   const [e0] = await sql`select e.comp_category_id from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where e.id = ${eid} and cc.competition_id = ${id}`;
   if (!e0) notFound();
   const d = await categoryDay(String(e0.comp_category_id), u.enterpriseId);

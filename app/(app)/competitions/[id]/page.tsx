@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound, redirect } from 'next/navigation';
 import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -17,6 +18,7 @@ const COLOR: Record<string, string> = { DRAFT: 'gray', PUBLISHED: 'green', IN_PR
 export default async function Competition({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const u = await requirePriv(['CD_COMPETITION_PRV', 'CD_COMPETITION_ENTRY_PRV', 'CD_COMPETITION_SCORE_PRV']);
   const { id } = await params;
+  if (!(await assertCompetitionAccess(u, id))) notFound();
   const sp = await searchParams;
   const c = await loadCompetition(id, u.enterpriseId);
   if (!c) notFound();

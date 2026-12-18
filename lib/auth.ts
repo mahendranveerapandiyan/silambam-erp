@@ -64,6 +64,10 @@ export async function loadUserById(userId: string): Promise<SessionUser | null> 
     // holds the Item / Store Incharge responsibility → runs the Item Request desk (hand over / surrender)
     const [ii] = await sql`select 1 from area_of_responsibility where person_id = ${u.person_id} and aor_type_code = 'ITEM_INCHARGE' and current_date between start_date and end_date limit 1`;
     if (ii) privs.CD_ITEM_ISSUE_PRV = 3;
+    // assigned to an arena (incharge / scorer) of a live competition → may open those competitions and score in their arena
+    const [ar] = await sql`select 1 from cmp_arena_staff s join cmp_competition_arena ca on ca.id = s.competition_arena_id join cmp_competition c on c.id = ca.competition_id
+      where s.person_id = ${u.person_id} and c.status_code in ('PUBLISHED', 'IN_PROGRESS') limit 1`;
+    if (ar && (privs.CD_COMPETITION_SCORE_PRV ?? 0) < 3) { privs.CD_COMPETITION_SCORE_PRV = 3; if (!privs.CD_COMPETITION_PRV && !privs.CD_COMPETITION_ENTRY_PRV) privs.CD_COMPETITION_ARENA_ONLY = 3; }
   }
   return {
     privs,
