@@ -8,6 +8,7 @@ import { BYE_SYSTEMS, DRAW_METHODS, configProblems, sanitizeConfig } from '@/lib
 import { STEPS, loadCompetition, compCategories, publishAudience, registrableStudents, registrationState, categoryOpen, eligible, ruleNamer } from '@/lib/cmpCompetition';
 import type { Rule } from '@/lib/tournament';
 import { guestEligible } from '@/lib/cmpGuests';
+import { feeFor, notifyRegistered } from '@/lib/cmpRegister';
 
 const P = 'CD_COMPETITION_PRV';
 const stepUrl = (id: string | number, n: number) => `/competitions/${id}/setup?step=${n}`;
@@ -250,18 +251,6 @@ export async function deleteCompetition(id: string, fd: FormData) {
 }
 
 // ------------------------------------------------------------------ registration (masters / organisers)
-async function feeFor(tx: typeof sql, u: SessionUser, c: Record<string, any>, k: Record<string, any>, personId: string, entryId: string) {
-  const amount = k.fee === null || k.fee === undefined ? null : Number(k.fee);
-  if (!amount || amount <= 0) return null;
-  const [a] = await tx`select a.id, af.academic_year_id, af.business_unit_id from assignment a join assignment_f af on af.id = a.id and ${todayISO()}::date between af.effective_start_date and af.effective_end_date
-    where a.person_id = ${personId} and a.assignment_type = 'STUDENT' order by a.id desc limit 1`;
-  const due = c.fee_due_date ?? (addDays(c.start_date, -3) < todayISO() ? todayISO() : addDays(c.start_date, -3));
-  const did = await addDemand(tx as any, { enterpriseId: u.enterpriseId, personId, feeType: 'COMPETITION', description: `${c.name} – ${k.name}`, amount, dueDate: due, by: u.username,
-    sourceType: 'COMPETITION', sourceId: String(c.id), ayId: a?.academic_year_id ?? null, buId: a?.business_unit_id ?? null, assignmentId: a?.id ?? null });
-  await tx`update cmp_entry set fee_demand_id = ${did} where id = ${entryId}`;
-  return amount;
-}
-
 /** Register the ticked students in a category (individual competitions). */
 export async function registerStudents(id: string, ccId: string, fd: FormData) {
   const u = await requireUser();
@@ -303,10 +292,7 @@ export async function registerStudents(id: string, ccId: string, fd: FormData) {
         n++;
       }
     });
-    for (const r of regs) {
-      const users = (await sql`select id from user_account where person_id = ${r.person} and active_flag = 'Y' union select a.user_id from user_student_access a join user_account ua on ua.id = a.user_id and ua.active_flag = 'Y' where a.person_id = ${r.person}`).map((x) => String(x.id));
-      await notify(sql, u.enterpriseId, users, { category: 'INFO', code: 'CMP_REGISTERED', vars: { person_id: r.person, student_name: r.name, competition_name: c.name, category: k.name, start_date: fmtDate(c.start_date), venue: c.venue, fee: k.fee ? money(k.fee) : 'none', sport: c.sport_name }, link: '/portal', actor: u.displayName });
-    }
+    for (const r of regs) await notifyRegistered(u, c, k, r.person, r.name);
     return { msg: `${n} student(s) registered in ${k.name}${fees ? ` · competition fee added to ${fees} fee page(s)` : ''}.` };
   });
 }

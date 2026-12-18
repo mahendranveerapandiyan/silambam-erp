@@ -98,7 +98,7 @@ export const MENU: MenuGroup[] = [
       { label: 'Competitions', href: '/competitions', priv: 'CD_COMPETITION_PRV|CD_COMPETITION_ENTRY_PRV|CD_COMPETITION_SCORE_PRV' },
       { label: 'Create Competition', href: '/competitions/new', priv: 'CD_COMPETITION_PRV' },
       { label: 'Guest Participants', href: '/competitions/guests', priv: 'CD_COMPETITION_GUEST_PRV' },
-      { label: 'Auctions', href: '/auctions', priv: 'CD_AUCTION_PRV|CD_AUCTION_BID_PRV' },
+      { label: 'Auctions', href: '/auctions', priv: 'CD_AUCTION_PRV|CD_AUCTION_BID_PRV|CD_COMPETITION_ENTRY_PRV' },
       { label: 'Sports, Arenas & Teams', href: '/competitions/setup', priv: 'CD_COMPETITION_SETUP_PRV' },
       { label: 'Competition Categories', href: '/competitions/setup/categories', priv: 'CD_COMPETITION_SETUP_PRV' },
       { label: 'Tournament Types', href: '/competitions/setup/tournament-types', priv: 'CD_COMPETITION_SETUP_PRV' },

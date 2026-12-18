@@ -134,6 +134,7 @@ export default async function Auction({ params, searchParams }: { params: Promis
       {tab === 'pool' && <div className="space-y-4">
         {w && <div className="flex flex-wrap gap-2">
           <form action={fillAuctionPool.bind(null, id)}><Back to={back} /><button className="btn btn-primary" data-fill-pool>Add registered players to the pool</button></form>
+          <Link className="btn" href={`/auctions/${id}/register`}>Register players (students)</Link>
         </div>}
         {w && a.previous_auction_id && a.status_code === 'DRAFT' && (
           <form action={retainPlayer.bind(null, id)} className="card flex flex-wrap items-end gap-3" data-retain>

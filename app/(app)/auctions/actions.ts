@@ -1,6 +1,9 @@
 'use server';
 import { sql } from '@/lib/db';
-import { requirePriv } from '@/lib/auth';
+import { requirePriv, requireUser, can } from '@/lib/auth';
+import { loadCompetition, compCategories, registrableStudents, registrationState, categoryOpen, eligible, ruleNamer } from '@/lib/cmpCompetition';
+import { feeFor, notifyRegistered } from '@/lib/cmpRegister';
+import type { Rule } from '@/lib/tournament';
 import { act, backOf, formObj } from '@/lib/util';
 import { notify } from '@/lib/notifications';
 import { loadAuction, auctionConfig, fillPool, syncPlayTeam, closeAuction, teamBalances } from '@/lib/auction';
@@ -289,5 +292,85 @@ export async function notifyOwners(id: string, fd: FormData) {
     if (!ids.length) throw new Error('No owner / co-owner has a login yet');
     const n = await notify(sql, u.enterpriseId, ids, { category: 'INFO', title: `Player auction: ${a.name}`, body: `The registered players are ready for your preparation${a.auction_date ? `. Auction on ${a.auction_date}` : ''}. Open the auction to see the players, your credit and to bid when it is live.`, link: `/auction-live/${id}`, actor: u.displayName });
     return { msg: `Sent to ${n} login(s).` };
+  });
+}
+
+// ------------------------------------------------------------------ player registration for the auction (masters and admins)
+/** Masters (own students) and auctioneers / organisers (all): register players into the auction – the competition entry is made too. */
+export async function registerAuctionPlayers(id: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/auctions/${id}/register`), async () => {
+    const admin = can(u, AUC, 'WRITE') || can(u, 'CD_COMPETITION_PRV', 'WRITE');
+    if (!admin && !can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE')) throw new Error('You cannot register players');
+    const a = await loadAuction(id, u.enterpriseId);
+    if (!a) throw new Error('Auction not found');
+    if (a.status_code === 'CLOSED') throw new Error('The auction is closed');
+    if (!admin && a.status_code !== 'DRAFT') throw new Error('The auction has started – ask the auctioneer to add players');
+    const c = await loadCompetition(String(a.competition_id), u.enterpriseId);
+    if (!c) throw new Error('Competition not found');
+    const ids = [...new Set(fd.getAll('person_ids').map(String))];
+    if (!ids.length) throw new Error('Tick the players to register');
+    const o = formObj(fd);
+    const cats = (await compCategories(c)).filter((k) => k.competition_type !== 'TEAM');
+    const acs = new Map((await sql`select * from cmp_auction_category where auction_id = ${id}`).map((r) => [String(r.comp_category_id), r]));
+    const pool = new Map((await registrableStudents(u, c)).map((s) => [String(s.row.person_id), s]));
+    const describe = await ruleNamer(u.enterpriseId);
+    const st = registrationState(u, c);
+    let n = 0, fees = 0;
+    const regs: { pid: string; name: string; k: any }[] = [];
+    await sql.begin(async (tx) => {
+      const [{ mx }] = await tx`select coalesce(max(order_no), 0)::int mx from cmp_auction_player where auction_id = ${id}`;
+      let order = mx;
+      for (const pid of ids) {
+        const s = pool.get(pid);
+        if (!s) throw new Error('You can register only your own students');
+        const ccId = o[`cat_${pid}`];
+        const k = cats.find((x) => String(x.id) === ccId && acs.has(String(x.id)));
+        if (!k) throw new Error(`${s.row.full_name}: choose an auction category`);
+        const rules = (await tx`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
+        const e = eligible(rules, s.facts, describe);
+        if (!e.ok) throw new Error(`${s.row.full_name} cannot enter ${k.name}: ${e.why.join('; ')}`);
+        const [inPool] = await tx`select 1 from cmp_auction_player where auction_id = ${id} and person_id = ${pid}`;
+        if (inPool) continue;
+        const [entry] = await tx`select id from cmp_entry where comp_category_id = ${k.id} and person_id = ${pid} and status_code <> 'WITHDRAWN'`;
+        if (!entry) {
+          if (!st.open) throw new Error(`${s.row.full_name}: ${st.why}`);
+          const cs = await categoryOpen(k);
+          if (!cs.open || cs.fixtures) throw new Error(`${k.name}: ${cs.why}`);
+          await tx`delete from cmp_entry where comp_category_id = ${k.id} and person_id = ${pid} and status_code = 'WITHDRAWN'`;
+          const [en] = await tx`insert into cmp_entry (comp_category_id, person_id, registered_by) values (${k.id}, ${pid}, ${u.username}) returning id`;
+          if (await feeFor(tx, u, c, k, pid, String(en.id))) fees++;
+          regs.push({ pid, name: s.row.full_name, k });
+        }
+        const ac = acs.get(String(k.id))!;
+        const state = o[`state_${pid}`] === 'Y' ? 'Y' : 'N';
+        await tx`insert into cmp_auction_player ${tx({ auction_id: id, person_id: pid, comp_category_id: k.id, state_flag: state, base_credit: state === 'Y' ? ac.base_state : ac.base_normal, order_no: ++order, note: `Registered by ${u.displayName}` })}`;
+        n++;
+      }
+      await tx`update cmp_auction set change_seq = change_seq + 1 where id = ${id}`;
+    });
+    for (const r of regs) await notifyRegistered(u, c, r.k, r.pid, r.name);
+    return { msg: `${n} player(s) added to the auction pool${regs.length ? ` (${regs.length} new competition registration(s))` : ''}${fees ? ` · competition fee added for ${fees}` : ''}.` };
+  });
+}
+
+/** Take a player out of the pool before the auction (masters: their own students; the competition entry stays). */
+export async function unregisterAuctionPlayer(id: string, playerId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/auctions/${id}/register`), async () => {
+    const admin = can(u, AUC, 'WRITE') || can(u, 'CD_COMPETITION_PRV', 'WRITE');
+    if (!admin && !can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE')) throw new Error('You cannot change players');
+    const a = await loadAuction(id, u.enterpriseId);
+    if (!a) throw new Error('Auction not found');
+    const [p] = await sql`select * from cmp_auction_player where id = ${playerId} and auction_id = ${id}`;
+    if (!p || p.status_code !== 'POOL' || String(a.current_player_id ?? '') === playerId) throw new Error('Only a player waiting in the pool can be taken out');
+    if (!admin) {
+      if (a.status_code !== 'DRAFT') throw new Error('The auction has started');
+      const c = await loadCompetition(String(a.competition_id), u.enterpriseId);
+      if (!(await registrableStudents(u, c!)).some((s) => String(s.row.person_id) === String(p.person_id))) throw new Error('Not your student');
+    }
+    await sql`delete from cmp_auction_player where id = ${playerId}`;
+    await sql`update cmp_auction set change_seq = change_seq + 1 where id = ${id}`;
+    return { msg: 'Taken out of the auction pool.' };
   });
 }
