@@ -10,6 +10,8 @@ import { PageHeader, Flash, Back, type SP } from '@/components/ui';
 import { Timer } from '@/components/cmp/Timer';
 import { BoutSheet } from '@/components/cmp/BoutSheet';
 import { saveBout } from '../../../dayActions';
+import { BoutExtras } from '@/components/cmp/BoutExtras';
+import { matchRules, sideInfo } from '@/lib/matchRules';
 
 /** Score one sparring bout – red v blue, with the round timer. */
 export default async function Bout({ params, searchParams }: { params: Promise<{ id: string; bid: string }>; searchParams: SP }) {
@@ -34,10 +36,14 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
     const x = extra.get(String(eid));
     const skillNames = d.process === 'SKILL_SPARRING' ? 'Individual Score' : e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
     return { key, color, name: e?.name ?? '?', detail: [e?.slot_no ? `Slot ${e.slot_no}` : null, e?.team_name ? e.members : e?.assignment_number].filter(Boolean).join(' · '),
-      sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null,
+      sub: superSub(key) ?? e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null,
       photo: x?.has_photo ? `/api/photo/${x.person_id}` : x?.guest_photo ? `/api/guest-photo/${x.guest_id}` : null, teamName: x?.team_name ?? (x?.guest_school ? `Guest – ${x.guest_school}` : null), teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
   };
   const scores = await sql`select * from cmp_bout_score where bout_id = ${bid}`;
+  const [cm] = await sql`select match_rules from cmp_competition where id = ${id}`;
+  const rules = matchRules(cm?.match_rules);
+  const redInfo = await sideInfo(b, 'RED', rules), blueInfo = await sideInfo(b, 'BLUE', rules);
+  const superSub = (k: 'RED' | 'BLUE') => { const x = (k === 'RED' ? redInfo : blueInfo)?.sub; return x ? `${x.in_name} for ${x.out_name} (Super Sub)` : null; };
   const bsk = d.process === 'OPTION' ? await sql`select * from cmp_bout_skill where bout_id = ${bid}` : [];
   const option = d.process === 'OPTION' ? {
     skills: d.cfg.skills, combine: d.cfg.combine, total: d.cfg.skill_total, methods: { RED: (b.red_methods ?? []) as string[], BLUE: (b.blue_methods ?? []) as string[] },
@@ -66,6 +72,8 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
           tieBreaks={sp.tie_breaks.map((t) => tieAll.find((x) => x.value === t) ?? { value: t, label: t })} pointsStage={stageFormat === 'POINTS'} readOnly={!scorer} option={option}
           announced={b.status_code === 'DONE' ? (b.draw_flag === 'Y' ? `Draw ${Number(b.red_total)} : ${Number(b.blue_total)}` : `${ents.get(String(b.winner_entry_id))?.name ?? '?'} (${Number(b.red_total)} : ${Number(b.blue_total)})`) : null} />
       </form>
+      <BoutExtras compId={id} boutId={bid} rules={rules} sides={[{ key: 'RED', info: redInfo }, { key: 'BLUE', info: blueInfo }]} colors={sp.colors} canAct={scorer}
+        reviewAllowed={rules.review.processes.includes(d.process)} done={b.status_code === 'DONE'} rounds={sp.rounds.map((r) => r.name)} />
     </div>
   );
 }

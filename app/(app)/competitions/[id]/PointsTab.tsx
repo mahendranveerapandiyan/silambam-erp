@@ -4,6 +4,8 @@ import { fmtDateTime } from '@/lib/util';
 import { pointsTable, TIE_BREAKS } from '@/lib/pointsTable';
 import { Back, Field, Empty } from '@/components/ui';
 import { savePointsConfig, addFairplay, deleteFairplay, savePlayTeams } from '../pointsActions';
+import { saveMatchRules } from '../matchActions';
+import { matchRules, REVIEW_PROCESSES } from '@/lib/matchRules';
 
 const SOURCE: Record<string, string> = { PARTICIPATION: 'Full matches', OVERPLAY: 'Match limit', PLACE: 'Place', AUCTION_OVERBID: 'Auction – over-credit bid', AUCTION_MANDATORY: 'Auction – mandatory category', AUCTION_CONDUCT: 'Auction – conduct', CONDUCT: 'Conduct', MANUAL: 'Manual' };
 
@@ -77,6 +79,20 @@ export async function PointsTab({ c, organiser, back, team }: { c: Record<string
           <button className="btn btn-primary">Save settings</button>
         </form>
       </div>}
+
+      {organiser && (() => { const mr = matchRules(c.match_rules); return (
+        <form action={saveMatchRules.bind(null, String(c.id))} className="card grid gap-3 sm:grid-cols-4" data-match-rules>
+          <Back to={back} />
+          <h2 className="h2 sm:col-span-4">Super Sub card & Review</h2>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ss_enabled" value="Y" defaultChecked={mr.super_sub.enabled} /> Super Sub cards</label>
+          <Field label="Cards per team per category"><input name="ss_per" type="number" min="0" defaultValue={mr.super_sub.per_category} className="input" /></Field>
+          <p className="muted text-sm sm:col-span-2">A player changed in a bout after the competing method is chosen uses a card. The player who comes in plays the bout; the result stays with the team.</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="rv_enabled" value="Y" defaultChecked={mr.review.enabled} /> Reviews</label>
+          <Field label="Reviews per team per match"><input name="rv_per" type="number" min="0" defaultValue={mr.review.per_match} className="input" /></Field>
+          <div className="text-sm"><div className="label">In bouts of</div>{REVIEW_PROCESSES.map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" name="rv_proc" value={k} defaultChecked={mr.review.processes.includes(k)} />{l}</label>)}</div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="rv_keep" value="Y" defaultChecked={mr.review.keep_if_upheld} /> An upheld review is kept (not counted)</label>
+          <div className="sm:col-span-4"><button className="btn btn-primary">Save</button></div>
+        </form>); })()}
 
       {organiser && individuals.length > 0 && <details className="card" data-play-teams><summary className="cursor-pointer font-semibold">Players and their teams ({individuals.filter((e) => e.play_team_id).length} of {individuals.length} in a team)</summary>
         <form action={savePlayTeams.bind(null, String(c.id))} className="mt-3">

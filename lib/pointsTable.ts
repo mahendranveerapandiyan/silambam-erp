@@ -103,6 +103,10 @@ export async function pointsTable(c: Record<string, any>) {
   }
 
   const bouts = await sql`select * from cmp_bout where comp_category_id in ${sql(catIds)} and status_code = 'DONE' order by comp_category_id, stage_no, round_no, bout_no`;
+  // Super Sub cards: the player who came in played the bout (and gets the full-match credit)
+  const subs = new Map((await sql`select s.bout_id, s.side, s.out_person_id, s.out_guest_id, s.in_person_id, s.in_guest_id,
+      coalesce((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = s.in_person_id order by effective_start_date desc limit 1), (select full_name from cmp_guest g where g.id = s.in_guest_id)) in_name
+    from cmp_super_sub s where s.comp_category_id in ${sql(catIds)}`).map((x) => [`${x.bout_id}|${x.side}`, x]));
   const fullMatches = new Map<string, { team: string; count: number; limited: number }>();
   for (const b of bouts) {
     const sides = [[b.red_entry_id, b.blue_entry_id, b.red_total, b.blue_total], [b.blue_entry_id, b.red_entry_id, b.blue_total, b.red_total]] as const;
@@ -125,7 +129,14 @@ export async function pointsTable(c: Record<string, any>) {
       }
       // a player who played the bout through (not disqualified) – substituted players do not count
       if (String(b.disqualified_entry_id ?? '') === String(me) || !e.team) continue;
-      for (const p of playersOf(e)) {
+      const ss = subs.get(`${b.id}|${String(me) === String(b.red_entry_id) ? 'RED' : 'BLUE'}`);
+      const players = playersOf(e).map((p) => {
+        if (!ss || p !== (ss.out_person_id ? `p${ss.out_person_id}` : `g${ss.out_guest_id}`)) return p;
+        const inKey = ss.in_person_id ? `p${ss.in_person_id}` : `g${ss.in_guest_id}`;
+        if (!nameOf.has(inKey)) nameOf.set(inKey, ss.in_name);
+        return inKey;
+      });
+      for (const p of players) {
         const f = fullMatches.get(p) ?? { team: String(e.team), count: 0, limited: 0 };
         f.count++;
         if (!excluded.has(String(b.id))) f.limited++;
