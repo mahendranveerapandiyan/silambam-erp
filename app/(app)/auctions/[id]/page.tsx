@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDate, fmtDateTime } from '@/lib/util';
+import { playerProfile } from '@/lib/playerProfile';
 import { loadAuction, auctionPlayers, teamBalances, OVERBID_MODES, LEVELS, levelLabel } from '@/lib/auction';
 import { PageHeader, Flash, Back, Badge, Field, Tabs, Empty, type SP, s } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
@@ -39,6 +40,9 @@ export default async function Auction({ params, searchParams }: { params: Promis
   const retainable = players.filter((p) => p.status_code === 'POOL' && prevPlayers.some((x) => (p.person_id && String(x.person_id) === String(p.person_id)) || (p.guest_id && String(x.guest_id) === String(p.guest_id))));
   const prevOf = (p: any) => prevPlayers.find((x) => (p.person_id && String(x.person_id) === String(p.person_id)) || (p.guest_id && String(x.guest_id) === String(p.guest_id)));
   const back = `/auctions/${id}?tab=${tab}`;
+  // the pool tab shows each player's record: strongest area, last competition, last grade exam
+  const profiles = new Map<string, Awaited<ReturnType<typeof playerProfile>>>();
+  if (tab === 'pool') for (const p of players) profiles.set(String(p.id), await playerProfile({ personId: p.person_id ? String(p.person_id) : null, guestId: p.guest_id ? String(p.guest_id) : null }, String(a.competition_id)));
   const count = (st: string) => players.filter((p) => p.status_code === st).length;
   return (
     <div className="max-w-7xl">
@@ -167,10 +171,14 @@ export default async function Auction({ params, searchParams }: { params: Promis
         )}
         <form action={savePool.bind(null, id)} className="card overflow-x-auto" data-pool>
           <Back to={back} />
-          {players.length ? <table className="tbl text-sm"><thead><tr><th>#</th><th>Player</th><th>Can play</th><th>Level</th><th>Base credit</th><th>Status</th><th>Team / price</th><th /></tr></thead>
+          {players.length ? <table className="tbl text-sm"><thead><tr><th>#</th><th>Player</th><th>Record</th><th>Can play</th><th>Level</th><th>Base credit</th><th>Status</th><th>Team / price</th><th /></tr></thead>
             <tbody>{players.map((p) => { const open = ['POOL', 'UNSOLD'].includes(p.status_code); return (
               <tr key={p.id} data-player={p.name}><td>{open ? <input name={`order_${p.id}`} type="number" defaultValue={p.order_no ?? ''} className="input w-16" /> : p.order_no}</td>
-                <td className="font-medium">{p.name}<div className="text-xs text-slate-500">{p.number}{p.guest ? ` · guest${p.school_name ? ` – ${p.school_name}` : ''}` : ''}</div></td><td className="text-xs">{p.eligible_names || p.category_name}<div className="text-slate-400">base from {p.category_name}</div></td>
+                <td className="font-medium">{p.name}<div className="text-xs text-slate-500">{p.number}{p.guest ? ` · guest${p.school_name ? ` – ${p.school_name}` : ''}` : ''}</div></td>
+                <td className="max-w-xs text-xs" data-record>{(() => { const pr = profiles.get(String(p.id)); if (!pr) return null; const lc = pr.competitions[0]; return <>
+                  <div><b>Strong:</b> {pr.strongest.summary}</div>
+                  <div><b>Last comp:</b> {lc ? `${lc.place ? `#${lc.place} ` : ''}${lc.name} – ${lc.category}${lc.won + lc.lost ? ` (W${lc.won}/L${lc.lost})` : ''}` : '—'}</div>
+                  <div><b>Grade exam:</b> {pr.exam ? `${pr.exam.grade ?? ''} ${pr.exam.result === 'PASS' ? 'passed' : 'failed'}${pr.exam.percentage !== null ? ` ${pr.exam.percentage}%` : ''} (${pr.exam.name})` : '—'}</div></>; })()}</td><td className="text-xs">{p.eligible_names || p.category_name}<div className="text-slate-400">base from {p.category_name}</div></td>
                 <td>{open ? <select name={`level_${p.id}`} defaultValue={p.level_code} className="input w-40">{LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : levelLabel(p.level_code)}</td>
                 <td>{open ? <input name={`base_${p.id}`} type="number" min="0" defaultValue={Number(p.base_credit)} className="input w-24" /> : Number(p.base_credit)}</td>
                 <td><Badge color={P_COLOR[p.status_code]}>{p.status_code}</Badge>{p.round_no > 1 && <span className="ml-1 text-xs">round {p.round_no}</span>}</td>

@@ -5,6 +5,7 @@ import { can } from './auth';
 import { loadCompetition, compCategories, eligible, ruleNamer } from './cmpCompetition';
 import { studentFacts, type Rule } from './tournament';
 import { guestEligible } from './cmpGuests';
+import { playerProfile } from './playerProfile';
 
 /** A player's level: the base credit of their category depends on it. */
 export const LEVELS: [string, string][] = [['NONE', 'Normal'], ['STATE', 'State player'], ['NATIONAL', 'National player'], ['INTERNATIONAL', 'International player']];
@@ -290,10 +291,11 @@ export async function liveState(u: SessionUser, auctionId: string) {
   const top = bids.find((b) => b.valid_flag === 'Y');
   const recent = await sql`select p.id, ${playerName} name, p.status_code, p.price, t.name team from cmp_auction_player p left join cmp_guest g on g.id = p.guest_id left join cmp_team t on t.id = p.team_id
     where p.auction_id = ${auctionId} and p.status_code in ('SOLD', 'UNSOLD') order by p.sold_at desc nulls last, p.id desc limit 8`;
+  const profile = cur ? await playerProfile({ personId: cur.person_id ? String(cur.person_id) : null, guestId: cur.guest_id ? String(cur.guest_id) : null }, String(a.competition_id)) : null;
   return {
     seq: Number(a.change_seq), status: a.status_code, name: a.name, competition: a.competition_name, round: a.round_no, auctioneer: role.auctioneer, myTeams: role.teams,
     increment: a.cfg.min_increment, overbid: a.cfg.overbid.mode, bidByOwners: a.cfg.bid_by_owners,
-    player: cur ? { id: String(cur.id), name: cur.name, number: cur.number, category: cur.eligible_names || cur.category_name, base: Number(cur.base_credit), state: cur.level_code !== 'NONE', level: levelLabel(cur.level_code), school: cur.school_name, round: cur.round_no,
+    player: cur ? { id: String(cur.id), name: cur.name, number: cur.number, category: cur.eligible_names || cur.category_name, base: Number(cur.base_credit), state: cur.level_code !== 'NONE', level: levelLabel(cur.level_code), profile, school: cur.school_name, round: cur.round_no,
       photo: cur.has_photo ? `/api/auction/${auctionId}/photo/${cur.id}` : null } : null,
     top: top ? { team: top.team, teamId: String(top.team_id), amount: Number(top.amount) } : null,
     nextMin: cur ? (top ? Number(top.amount) + a.cfg.min_increment : Number(cur.base_credit)) : null,

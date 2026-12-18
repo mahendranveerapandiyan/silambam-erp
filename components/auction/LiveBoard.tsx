@@ -2,6 +2,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LiveState } from '@/lib/auction';
 
+type Profile = NonNullable<NonNullable<LiveState['player']>['profile']>;
+const place = (n: number | null) => (n === 1 ? '🥇 1st' : n === 2 ? '🥈 2nd' : n === 3 ? '🥉 3rd' : n ? `${n}th` : '—');
+/** Past competitions, strongest area and the last grade exam of the player who is up. */
+export function PlayerCard({ pr }: { pr: Profile }) {
+  return (
+    <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3" data-player-profile>
+      <div className="rounded-lg border p-3"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Strongest area</div>
+        <div className="font-semibold">{pr.strongest.summary}</div>
+        <div className="mt-1 text-xs text-slate-500">{pr.record.competitions} competition(s) · {pr.record.podiums} podium(s){pr.strongest.sparring ? ` · bouts ${pr.strongest.sparring}` : ''}</div></div>
+      <div className="rounded-lg border p-3"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Last competitions</div>
+        {pr.competitions.length ? <ul className="space-y-1">{pr.competitions.slice(0, 3).map((c, i) => <li key={i}><b>{place(c.place)}</b> · {c.name} – {c.category}<div className="text-xs text-slate-500">{c.date}{c.won + c.lost ? ` · won ${c.won}, lost ${c.lost}` : ''}{c.skill !== null ? ` · skill ${c.skill}` : ''}</div></li>)}</ul> : <div className="text-slate-500">No competitions yet</div>}</div>
+      <div className="rounded-lg border p-3"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Last grade exam</div>
+        {pr.exam ? <><div className="font-semibold">{pr.exam.name}</div><div>Appeared for <b>{pr.exam.grade ?? '—'}</b></div>
+          <div><span className={pr.exam.result === 'PASS' ? 'text-green-700' : 'text-red-700'}>{pr.exam.result === 'PASS' ? 'Passed' : 'Failed'}</span>{pr.exam.percentage !== null ? ` · ${pr.exam.percentage}%` : ''}{pr.exam.rating ? ` · ${pr.exam.rating}` : ''}</div>
+          <div className="text-xs text-slate-500">{pr.exam.date ?? ''}{pr.exam.best ? ` · best: ${pr.exam.best}` : ''}</div></> : <div className="text-slate-500">No grade exam result</div>}</div>
+    </div>
+  );
+}
+
 /** The live auction board: the player up, the highest bid, bid buttons (owners for their team, the auctioneer for any) and the teams' credit. */
 export function LiveBoard({ auctionId, initial, needsAck }: { auctionId: string; initial: LiveState; needsAck: boolean }) {
   const [st, setSt] = useState<LiveState>(initial);
@@ -72,6 +91,7 @@ export function LiveBoard({ auctionId, initial, needsAck }: { auctionId: string;
                   : <><div className="text-sm opacity-70">No bids yet</div><div className="text-2xl font-bold" style={{ color: '#fff' }}>Opening bid {p.base}</div></>}
               </div>
               <div className="mt-2 text-sm text-slate-500">Next bid at least <b>{st.nextMin}</b> · steps of {st.increment}</div>
+              {p.profile && <PlayerCard pr={p.profile} />}
             </div>
           </div> : <div className="py-10 text-center text-slate-500">{st.status === 'LIVE' ? 'Waiting for the auctioneer to bring the next player…' : st.status === 'CLOSED' ? 'The auction is closed.' : 'The auction has not started.'}</div>}
 
