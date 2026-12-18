@@ -58,7 +58,7 @@ export default async function Guests({ searchParams }: { searchParams: SP }) {
   }
   return (
     <div className="max-w-7xl">
-      <PageHeader title="Guest Participants" subtitle="Students of other schools who take part in your competitions. Recorded once – with their identity number – and picked again for every future competition. No student record, fee page or login is created." />
+      <PageHeader actions={<Link href="/competitions/guests/excel" className="btn">Excel upload</Link>} title="Guest Participants" subtitle="Students of other schools who take part in your competitions. Recorded once – with their identity number – and picked again for every future competition. No student record, fee page or login is created." />
       <Flash sp={sp} />
       <Tabs tabs={[['guests', 'Guests'], ['schools', `Schools (${schools.length})`]]} active={tab} base="/competitions/guests" />
       {body}

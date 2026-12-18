@@ -5,6 +5,7 @@ import { act, backOf, formObj } from '@/lib/util';
 import { photoToJpeg } from '@/lib/images';
 import { normId } from '@/lib/identifiers';
 import { nextGuestNumber } from '@/lib/cmpGuests';
+import { readGuestUpload, runGuestRows, type GuestRow, type GuestOutcome } from '@/lib/guestExcel';
 
 const P = 'CD_COMPETITION_GUEST_PRV';
 const numOrNull = (v: string | null | undefined, what: string, max: number) => {
@@ -70,5 +71,36 @@ export async function saveGuest(id: string | null, fd: FormData) {
       return (await tx`insert into cmp_guest ${tx({ ...v, enterprise_id: u.enterpriseId, guest_number: no, created_by: u.username })} returning id, guest_number`)[0];
     });
     return { to: `/competitions/guests?school=${sc.id}`, msg: `${v.full_name} added as ${g.guest_number} – available for every competition from now on.` };
+  });
+}
+
+// ------------------------------------------------------------------ Excel upload
+/** Upload: every row is checked (nothing saved). */
+export async function uploadGuestExcel(fd: FormData) {
+  const u = await requirePriv(P, 'WRITE');
+  await act(backOf(fd, '/competitions/guests/excel'), async () => {
+    const f = fd.get('file');
+    if (!(f instanceof File) || !f.size) throw new Error('Choose the filled-in Excel file');
+    if (f.size > 5_000_000) throw new Error('The file is larger than 5 MB');
+    const rows = await readGuestUpload(Buffer.from(await f.arrayBuffer()));
+    const checked = await runGuestRows(u, rows, true);
+    const stored = rows.map((r) => ({ ...r, check: checked.find((c) => c.row === r.row) }));
+    const [j] = await sql`insert into bulk_job ${sql({ enterprise_id: u.enterpriseId, person_kind: 'SETUP', entity_key: 'cmp_guest', job_type: 'UPLOAD', title: f.name || 'Guests', rows: stored as any, created_by: u.username, created_by_user_id: u.id })} returning id`;
+    const ok = checked.filter((c) => c.ok).length;
+    return { to: `/competitions/guests/excel?job=${j.id}`, msg: `${rows.length} row(s) checked: ${ok} ready${ok < rows.length ? `, ${rows.length - ok} with problems` : ''}. Nothing is saved until you import.` };
+  });
+}
+
+/** Import the rows that passed the check. */
+export async function importGuestExcel(jobId: string, fd: FormData) {
+  const u = await requirePriv(P, 'WRITE');
+  await act(backOf(fd, `/competitions/guests/excel?job=${jobId}`), async () => {
+    const [j] = await sql`update bulk_job set status_code = 'DONE', finished_at = now() where id = ${jobId} and enterprise_id = ${u.enterpriseId} and entity_key = 'cmp_guest' and status_code = 'CHECKED' returning rows`;
+    if (!j) throw new Error('This upload has already been imported (or was not found)');
+    const rows = (j.rows as (GuestRow & { check?: GuestOutcome })[]).filter((r) => r.check?.ok).map((r) => ({ row: r.row, values: r.values }));
+    const results = await runGuestRows(u, rows, false);
+    await sql`update bulk_job set results = ${results as any} where id = ${jobId}`;
+    const made = results.filter((r) => r.ok && r.action === 'Create').length, upd = results.filter((r) => r.ok && r.action === 'Update').length, bad = results.filter((r) => !r.ok).length;
+    return { msg: `${made} guest(s) added, ${upd} updated${bad ? `, ${bad} failed` : ''}.` };
   });
 }
