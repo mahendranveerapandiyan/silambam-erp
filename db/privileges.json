@@ -853,5 +853,12 @@
   },
   "module": "Competitions",
   "seq": 503
+ },
+ {
+  "code": "CD_COMPETITION_GUEST_PRV",
+  "name": "Competitions – guest participants (other schools) and their schools",
+  "defaults": {},
+  "module": "Competitions",
+  "seq": 504
  }
 ]

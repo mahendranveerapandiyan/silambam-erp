@@ -7,6 +7,7 @@ import { addDemand, cancelDemandIfUnpaid } from '@/lib/fees';
 import { BYE_SYSTEMS, DRAW_METHODS, configProblems, sanitizeConfig } from '@/lib/cmpConfig';
 import { STEPS, loadCompetition, compCategories, publishAudience, registrableStudents, registrationState, categoryOpen, eligible, ruleNamer } from '@/lib/cmpCompetition';
 import type { Rule } from '@/lib/tournament';
+import { guestEligible } from '@/lib/cmpGuests';
 
 const P = 'CD_COMPETITION_PRV';
 const stepUrl = (id: string | number, n: number) => `/competitions/${id}/setup?step=${n}`;
@@ -363,7 +364,7 @@ export async function withdrawEntries(id: string, ccId: string, fd: FormData) {
     let n = 0, paid = 0, busy = 0;
     await sql.begin(async (tx) => {
       for (const e of await tx`select * from cmp_entry where id in ${tx(ids)} and comp_category_id = ${ccId} and status_code = 'REGISTERED'`) {
-        if (mine && e.person_id && !mine.has(String(e.person_id))) continue;
+        if (mine && ((e.person_id && !mine.has(String(e.person_id))) || e.guest_id)) continue; // guests: organisers only
         const [used] = await tx`select 1 from cmp_bout where red_entry_id = ${e.id} or blue_entry_id = ${e.id} union all select 1 from cmp_skill_score where entry_id = ${e.id} limit 1`;
         if (used) { busy++; continue; }
         // all demands raised for this entry (team: one per member)
@@ -379,3 +380,55 @@ export async function withdrawEntries(id: string, ccId: string, fd: FormData) {
   });
 }
 
+
+// ------------------------------------------------------------------ guest participants (other schools)
+/** Register guest participants (students of other schools) in a category – organisers / guest managers only. */
+export async function registerGuests(id: string, ccId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/competitions/${id}?tab=entries&cat=${ccId}`), async () => {
+    if (!can(u, P, 'WRITE') && !can(u, 'CD_COMPETITION_GUEST_PRV', 'WRITE')) throw new Error('You cannot register guest participants');
+    const c = await own(u, id);
+    const st = registrationState({ ...u, privs: { ...u.privs, CD_COMPETITION_PRV: 3 } } as SessionUser, c);
+    if (!st.open) throw new Error(st.why);
+    const k = (await compCategories(c)).find((x) => String(x.id) === ccId);
+    if (!k) throw new Error('Category not found');
+    if (k.competition_type === 'TEAM') throw new Error('Guests can be registered in individual categories');
+    const cs = await categoryOpen(k);
+    if (!cs.open) throw new Error(cs.why);
+    if (cs.fixtures && k.process_code !== 'SKILL') throw new Error(cs.why);
+    const ids = fd.getAll('guest_ids').map(String);
+    if (!ids.length) throw new Error('Tick the guest participants to register');
+    const rules = (await sql`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
+    const describe = await ruleNamer(u.enterpriseId);
+    const guests = await sql`select * from cmp_guest where enterprise_id = ${u.enterpriseId} and active_flag = 'Y' and id in ${sql(ids)}`;
+    let n = 0;
+    await sql.begin(async (tx) => {
+      for (const g of guests) {
+        const e = guestEligible(rules, g, c.start_date, describe);
+        if (!e.ok) throw new Error(`${g.full_name} cannot enter ${k.name}: ${e.why.join('; ')}`);
+        const [dup] = await tx`select 1 from cmp_entry where comp_category_id = ${ccId} and guest_id = ${g.id} and status_code <> 'WITHDRAWN'`;
+        if (dup) continue;
+        await tx`delete from cmp_entry where comp_category_id = ${ccId} and guest_id = ${g.id} and status_code = 'WITHDRAWN'`;
+        await tx`insert into cmp_entry (comp_category_id, guest_id, fee_amount, registered_by) values (${ccId}, ${g.id}, ${k.fee ? Number(k.fee) : null}, ${u.username})`;
+        n++;
+      }
+    });
+    return { msg: `${n} guest participant(s) registered in ${k.name}${k.fee ? ` · fee ${money(k.fee)} each, payable by their school` : ''}.` };
+  });
+}
+
+/** A payment from another school for its guests' entry fees. */
+export async function recordSchoolPayment(id: string, fd: FormData) {
+  const u = await requirePriv(P, 'WRITE');
+  await act(backOf(fd, `/competitions/${id}?tab=guests`), async () => {
+    const c = await own(u, id);
+    const o = formObj(fd);
+    const amount = Number(o.amount);
+    if (!(amount > 0)) throw new Error('Enter the amount received');
+    const [sc] = o.school_id ? await sql`select id, name from cmp_school where id = ${o.school_id} and enterprise_id = ${u.enterpriseId}` : [];
+    if (!sc) throw new Error('Choose the school');
+    const date = o.payment_date && /^\d{4}-\d{2}-\d{2}$/.test(o.payment_date) ? o.payment_date : todayISO();
+    await sql`insert into cmp_school_payment (competition_id, school_id, amount, payment_date, mode, reference, created_by) values (${c.id}, ${sc.id}, ${amount}, ${date}, ${o.mode || 'CASH'}, ${o.reference}, ${u.username})`;
+    return { msg: `${money(amount)} received from ${sc.name}.` };
+  });
+}

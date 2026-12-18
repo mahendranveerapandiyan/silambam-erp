@@ -68,7 +68,7 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
             <tr key={e.id} data-entry={e.name}>
               <td>{scorer && !started ? <input name={`slot_${e.id}`} type="number" min={1} defaultValue={e.slot_no ?? ''} className="input !py-1" /> : e.slot_no ?? '—'}</td>
               {d.k.bye === 'TOP_SEED' && <td>{scorer && !started ? <input name={`seed_${e.id}`} type="number" min={1} defaultValue={e.seed_no ?? ''} className="input !py-1" /> : e.seed_no ?? '—'}</td>}
-              <td className="font-medium">{e.name}<div className="text-xs text-slate-500">{e.team_name ? [e.members, e.sub_name && `SUB: ${e.sub_name}`].filter(Boolean).join(' · ') : e.assignment_number}</div></td>
+              <td className="font-medium">{e.name}<div className="text-xs text-slate-500">{e.team_name ? [e.members, e.sub_name && `SUB: ${e.sub_name}`].filter(Boolean).join(' · ') : e.guest_ref ? <>{e.assignment_number} · <span className="rounded bg-amber-100 px-1 text-amber-800">Guest – {e.guest_school}</span></> : e.assignment_number}</div></td>
               <td className="text-sm">{d.process === 'OPTION' ? <span className="text-slate-500">chosen in the arena, at each bout</span> : [fights(d, e) && 'Sparring', showsSkill(d, e) && (e.skills?.length ? e.skills.map((s: string) => skillMeta.find((x) => x.key === s)?.name ?? s).join(', ') : 'Skills')].filter(Boolean).join(' + ')}</td>
               {skillers.length > 0 && <>
                 {shownSkills.map((sk) => { const takes = showsSkill(d, e) && (!e.skills?.length || e.skills.includes(sk.key)); const m = marks.get(String(e.id))?.[sk.key];

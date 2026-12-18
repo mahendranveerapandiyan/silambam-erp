@@ -23,7 +23,9 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const sp = d.cfg.sparring;
   const ents = new Map((await entriesOf(String(d.k.id))).map((e) => [String(e.id), e]));
   const seq = carriesSkill(d.process, d.cfg);
-  const extra = new Map((await sql`select e.id, e.person_id, e.team_id, t.name team_name, t.logo_data is not null has_logo,
+  const extra = new Map((await sql`select e.id, e.person_id, e.team_id, e.guest_id, t.name team_name, t.logo_data is not null has_logo,
+      (select g.photo_data is not null from cmp_guest g where g.id = e.guest_id) guest_photo,
+      (select sc.name from cmp_guest g join cmp_school sc on sc.id = g.school_id where g.id = e.guest_id) guest_school,
       exists (select 1 from person_photo ph where ph.person_id = e.person_id) has_photo,
       (select count(*) from cmp_bout x where x.comp_category_id = e.comp_category_id and x.status_code = 'DONE' and x.bye_flag = 'N' and x.winner_entry_id = e.id and x.id <> ${bid})::int wins
     from cmp_entry e left join cmp_team t on t.id = e.team_id where e.id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
@@ -33,7 +35,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
     const skillNames = d.process === 'SKILL_SPARRING' ? 'Individual Score' : e?.skills?.length ? e.skills.map((s: string) => d.cfg!.skills.find((x) => x.key === s)?.name ?? s).join(' + ') : 'Skill score';
     return { key, color, name: e?.name ?? '?', detail: [e?.slot_no ? `Slot ${e.slot_no}` : null, e?.team_name ? e.members : e?.assignment_number].filter(Boolean).join(' · '),
       sub: e?.sub_name ?? null, carry: seq ? carried(d.cfg!.combine, e?.skill_score === null || e?.skill_score === undefined ? null : Number(e.skill_score)) : 0, carryLabel: seq && d.cfg!.combine.carry !== 'NONE' ? skillNames : null,
-      photo: x?.has_photo ? `/api/photo/${x.person_id}` : null, teamName: x?.team_name ?? null, teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
+      photo: x?.has_photo ? `/api/photo/${x.person_id}` : x?.guest_photo ? `/api/guest-photo/${x.guest_id}` : null, teamName: x?.team_name ?? (x?.guest_school ? `Guest – ${x.guest_school}` : null), teamLogo: x?.has_logo ? `/api/team-logo/${x.team_id}` : null, form: x?.wins ?? 0 };
   };
   const scores = await sql`select * from cmp_bout_score where bout_id = ${bid}`;
   const bsk = d.process === 'OPTION' ? await sql`select * from cmp_bout_skill where bout_id = ${bid}` : [];

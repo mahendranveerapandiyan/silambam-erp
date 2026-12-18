@@ -38,12 +38,13 @@ export async function canScore(u: SessionUser, d: Day) {
 
 /** Entries with their names (student or team, with members). */
 export async function entriesOf(ccId: string) {
-  return sql`select e.*, a.assignment_number,
-      coalesce(t.name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name,
+  return sql`select e.*, coalesce(a.assignment_number, gu.guest_number) assignment_number, gu.id guest_ref, gs.name guest_school,
+      coalesce(t.name, gu.full_name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name,
       t.name team_name, t.colour team_colour,
       (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.sub_person_id order by effective_start_date desc limit 1) sub_name,
       (select string_agg((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = m.person_id order by effective_start_date desc limit 1), ', ') from cmp_entry_member m where m.entry_id = e.id and m.substitute_flag = 'N') members
     from cmp_entry e left join assignment a on a.person_id = e.person_id and a.assignment_type = 'STUDENT' left join cmp_team t on t.id = e.team_id
+    left join cmp_guest gu on gu.id = e.guest_id left join cmp_school gs on gs.id = gu.school_id
     where e.comp_category_id = ${ccId} and e.status_code <> 'WITHDRAWN' order by e.slot_no nulls last, e.registered_at, e.id`;
 }
 

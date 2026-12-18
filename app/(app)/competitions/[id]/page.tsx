@@ -8,6 +8,7 @@ import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig
 import { PageHeader, Flash, Back, Badge, Tabs, type SP, s, here } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { EntriesTab } from './EntriesTab';
+import { GuestFees } from './GuestFees';
 import { unpublishCompetition } from '../actions';
 
 const COLOR: Record<string, string> = { DRAFT: 'gray', PUBLISHED: 'green', IN_PROGRESS: 'blue', COMPLETED: 'purple', CANCELLED: 'red' };
@@ -27,7 +28,7 @@ export default async function Competition({ params, searchParams }: { params: Pr
       (select string_agg((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = st.person_id order by effective_start_date desc limit 1) || case when st.role_code = 'INCHARGE' then ' (incharge)' else '' end, ', ' order by st.role_code, st.id)
         from cmp_arena_staff st where st.competition_arena_id = ca.id) staff
     from cmp_competition_arena ca join cmp_arena a on a.id = ca.arena_id where ca.competition_id = ${id} order by a.name`;
-  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results']];
+  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results'], ...(organiser ? [['guests', 'Guest Fees'] as [string, string]] : [])];
   // progress of each category: the stage and round being played, bouts scored, skills evaluated
   const progress = tab === 'day' ? await sql`select cc.id,
       (select json_build_object('stage', b.stage_no, 'round', b.round_no) from cmp_bout b where b.comp_category_id = cc.id order by b.stage_no desc, b.round_no desc limit 1) last,
@@ -39,8 +40,8 @@ export default async function Competition({ params, searchParams }: { params: Pr
       (select json_agg(json_build_object('no', st.stage_no, 'name', st.name) order by st.stage_no) from cmp_tournament_stage st where st.type_id = coalesce(cc.tournament_type_id, ${c.tournament_type_id})) stages
     from cmp_comp_category cc where cc.competition_id = ${id}` : [];
   const results = tab === 'results' ? await sql`select e.comp_category_id, e.final_position, e.skill_score,
-      coalesce(t.name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name
-    from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id left join cmp_team t on t.id = e.team_id
+      coalesce(t.name, gu.full_name || ' (guest – ' || coalesce(gs.name, '') || ')', (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1)) name
+    from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id left join cmp_team t on t.id = e.team_id left join cmp_guest gu on gu.id = e.guest_id left join cmp_school gs on gs.id = gu.school_id
     where cc.competition_id = ${id} and e.final_position is not null order by e.final_position, name` : [];
   return (
     <div className="max-w-7xl">
@@ -101,7 +102,8 @@ export default async function Competition({ params, searchParams }: { params: Pr
                 : <p className="text-sm text-slate-500">No results yet.</p>}</div>); })}
         </div>
       )}
-      {tab === 'entries' && <EntriesTab u={u} c={c} cat={s(sp.cat)} back={`/competitions/${id}?tab=entries`} />}
+      {tab === 'entries' && <EntriesTab u={u} c={c} cat={s(sp.cat)} back={`/competitions/${id}?tab=entries`} q={s(sp.gq)} />}
+      {tab === 'guests' && organiser && <GuestFees c={c} back={back} />}
     </div>
   );
 }

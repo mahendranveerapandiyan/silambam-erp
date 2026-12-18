@@ -6,10 +6,12 @@ import { sanitizeConfig } from '@/lib/cmpConfig';
 import type { Rule } from '@/lib/tournament';
 import { Back, Badge, Empty } from '@/components/ui';
 import { CheckAll, ConfirmButton } from '@/components/client';
-import { registerStudents, registerTeam, withdrawEntries } from '../actions';
+import { registerStudents, registerTeam, withdrawEntries, registerGuests } from '../actions';
+import { guestsOf, guestEligible } from '@/lib/cmpGuests';
+import { can } from '@/lib/auth';
 
 /** Competition › Entries: masters register their students (or teams) per category; withdrawing cancels unpaid fees. */
-export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; cat: string | null; back: string }) {
+export async function EntriesTab({ u, c, cat, back, q }: { u: SessionUser; c: Row; cat: string | null; back: string; q?: string | null }) {
   const id = String(c.id);
   const cats = await compCategories(c);
   const k = cats.find((x) => String(x.id) === cat) ?? cats[0];
@@ -20,12 +22,12 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
   const all = managesAll(u);
   const entries = await sql`select e.*, a.assignment_number,
       (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = e.person_id order by effective_start_date desc limit 1) full_name,
-      t.name team_name, d.payment_status, d.amount fee_amt,
+      t.name team_name, d.payment_status, coalesce(d.amount, e.fee_amount) fee_amt, gu.full_name guest_name, gu.guest_number, gs.name guest_school,
       (select string_agg((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = m.person_id order by effective_start_date desc limit 1) || case when m.substitute_flag = 'Y' then ' (sub)' else '' end, ', ')
         from cmp_entry_member m where m.entry_id = e.id) members
     from cmp_entry e left join assignment a on a.person_id = e.person_id and a.assignment_type = 'STUDENT' left join cmp_team t on t.id = e.team_id
-    left join fee_demand_v d on d.id = e.fee_demand_id
-    where e.comp_category_id = ${k.id} and e.status_code <> 'WITHDRAWN' order by t.name nulls last, full_name`;
+    left join fee_demand_v d on d.id = e.fee_demand_id left join cmp_guest gu on gu.id = e.guest_id left join cmp_school gs on gs.id = gu.school_id
+    where e.comp_category_id = ${k.id} and e.status_code <> 'WITHDRAWN' order by t.name nulls last, coalesce(full_name, gu.full_name)`;
   const pool = await registrableStudents(u, c);
   const mine = new Set(pool.map((s) => String(s.row.person_id)));
   const cfg = k.template_config ? sanitizeConfig(k.template_config, k.process_code) : null;
@@ -60,9 +62,9 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
               const can = st.open && (all || (e.person_id ? mine.has(String(e.person_id)) : true));
               return (
                 <tr key={e.id}>{st.open && <td>{can && <input type="checkbox" name="entry_ids" value={e.id} />}</td>}
-                  <td className="font-medium">{e.team_name ?? e.full_name}</td><td className="text-sm">{e.team_name ? e.members : e.assignment_number}</td>
+                  <td className="font-medium">{e.team_name ?? e.full_name ?? e.guest_name}{e.guest_name && <span className="ml-1 rounded bg-amber-100 px-1 text-xs font-normal text-amber-800">Guest – {e.guest_school}</span>}</td><td className="text-sm">{e.team_name ? e.members : e.guest_number ?? e.assignment_number}</td>
                   {pickSkills && <td className="text-sm">{e.method_code === 'SPARRING' ? 'Sparring' : ''}{e.skills?.length ? `${e.method_code === 'SKILL' ? 'Skill: ' : ''}${e.skills.map((s: string) => cfg!.skills.find((x) => x.key === s)?.name ?? s).join(', ')}` : ''}</td>}
-                  <td>{e.fee_amt ? <>{money(e.fee_amt)} <Badge color={e.payment_status === 'PAID' ? 'green' : 'amber'}>{e.payment_status}</Badge></> : '—'}</td><td className="text-xs text-slate-500">{e.registered_by}</td></tr>
+                  <td>{e.fee_amt ? <>{money(e.fee_amt)} {e.guest_name ? <span className="text-xs text-slate-500">school pays</span> : <Badge color={e.payment_status === 'PAID' ? 'green' : 'amber'}>{e.payment_status}</Badge>}</> : '—'}</td><td className="text-xs text-slate-500">{e.registered_by}</td></tr>
               );
             })}</tbody></table>
         ) : <Empty>Nobody registered yet.</Empty>}
@@ -88,6 +90,36 @@ export async function EntriesTab({ u, c, cat, back }: { u: SessionUser; c: Row; 
             <ul className="mt-1 list-disc pl-5 text-xs text-slate-600">{notOk.slice(0, 50).map(({ s, e }) => <li key={s.row.person_id}>{s.row.full_name}: {e.why.join('; ')}</li>)}</ul></details>}
         </form>
       )}
+
+      {(await (async () => {
+        // guest participants (other schools): organisers / guest managers, individual categories
+        const mayGuests = (all || can(u, 'CD_COMPETITION_GUEST_PRV', 'WRITE')) && k.competition_type !== 'TEAM' && cs.open && (!cs.fixtures || k.process_code === 'SKILL') && ['PUBLISHED', 'IN_PROGRESS'].includes(c.status_code);
+        if (!mayGuests) return null;
+        const taken = new Set(entries.filter((e) => e.guest_id).map((e) => String(e.guest_id)));
+        const pool = (await guestsOf(u.enterpriseId, { q, active: true })).filter((g) => !taken.has(String(g.id)));
+        const full = await sql`select * from cmp_guest where enterprise_id = ${u.enterpriseId} and active_flag = 'Y'`;
+        const byId = new Map(full.map((g) => [String(g.id), g]));
+        const rows = pool.map((g) => ({ g, e: guestEligible(rules, byId.get(String(g.id))!, c.start_date, describe) }));
+        const fit = rows.filter((x) => x.e.ok), unfit = rows.filter((x) => !x.e.ok);
+        return (
+          <div className="card" data-register-guests>
+            <h2 className="h2 mb-1">Register guests (other schools)</h2>
+            <p className="mb-2 text-sm text-slate-500">Guest participants recorded once under Competitions › Guest Participants – pick them again for every competition. Checked on age, gender, weight and height; they count as “Open”.</p>
+            <form className="mb-2 flex gap-2 text-sm"><input type="hidden" name="tab" value="entries" /><input type="hidden" name="cat" value={String(k.id)} />
+              <input name="gq" defaultValue={q ?? ''} className="input !w-72" placeholder="Search name, school, GST no., identity no." /><button className="btn">Search</button></form>
+            <form action={registerGuests.bind(null, id, String(k.id))}>
+              <Back to={kb} />
+              {fit.length ? <table className="tbl"><thead><tr><th className="w-8"><CheckAll name="guest_ids" /></th><th>Guest</th><th>School</th><th>Age</th><th>Weight</th><th>Identity</th></tr></thead>
+                <tbody>{fit.map(({ g }) => <tr key={g.id}><td><input type="checkbox" name="guest_ids" value={g.id} /></td><td>{g.full_name}<div className="text-xs text-slate-500">{g.guest_number}</div></td><td className="text-sm">{g.school_name}</td>
+                  <td>{g.date_of_birth ? Math.floor((Date.parse(c.start_date) - Date.parse(g.date_of_birth)) / 31557600000) : '—'}</td><td>{g.weight_kg ? `${Number(g.weight_kg)} kg` : '—'}</td><td className="font-mono text-xs">{g.id_number ?? ''}</td></tr>)}</tbody></table>
+                : <Empty>No guest participants fit {k.name}{q ? ' for this search' : ''}.</Empty>}
+              {fit.length > 0 && <button className="btn btn-primary mt-2">Register ticked guests</button>}
+            </form>
+            {unfit.length > 0 && <details className="mt-2 text-sm"><summary className="cursor-pointer text-slate-500">{unfit.length} guest(s) do not fit {k.name}</summary>
+              <ul className="mt-1 list-disc pl-5 text-xs text-slate-600">{unfit.slice(0, 40).map(({ g, e }) => <li key={g.id}>{g.full_name} ({g.school_name}): {e.why.join('; ')}</li>)}</ul></details>}
+          </div>
+        );
+      })())}
 
       {st.open && !cs.fixtures && k.competition_type === 'TEAM' && (
         <form action={registerTeam.bind(null, id, String(k.id))} className="card grid gap-3 sm:grid-cols-3" data-register-team>
