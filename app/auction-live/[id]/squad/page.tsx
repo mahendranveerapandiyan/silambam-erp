@@ -22,7 +22,10 @@ export default async function Squad({ params, searchParams }: { params: Promise<
   const owned = await sql`select p.*, g.full_name guest_name, g.guest_number, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = p.person_id order by effective_start_date desc limit 1) person_name,
       (select assignment_number from assignment x where x.person_id = p.person_id and x.assignment_type = 'STUDENT' limit 1) number
     from cmp_auction_player p left join cmp_guest g on g.id = p.guest_id where p.auction_id = ${id} and p.team_id = ${team.team_id} and p.status_code in ('SOLD', 'RETAINED') order by person_name, guest_name`;
-  const entries = await sql`select e.comp_category_id, e.person_id, e.guest_id from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${a.competition_id} and e.status_code <> 'WITHDRAWN'`;
+  // individual entries, and the members of this team's entries in team categories
+  const entries = await sql`select e.comp_category_id, e.person_id, e.guest_id from cmp_entry e join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${a.competition_id} and e.status_code <> 'WITHDRAWN' and e.team_id is null
+    union all select e.comp_category_id, m.person_id, null from cmp_entry e join cmp_entry_member m on m.entry_id = e.id and m.substitute_flag = 'N' join cmp_comp_category cc on cc.id = e.comp_category_id
+      where cc.competition_id = ${a.competition_id} and e.status_code <> 'WITHDRAWN' and e.team_id = ${team.team_id}`;
   const counts = new Map<string, number>();
   const has = (p: any, ccId: unknown) => entries.some((e) => String(e.comp_category_id) === String(ccId) && (p.person_id ? String(e.person_id) === String(p.person_id) : String(e.guest_id) === String(p.guest_id)));
   const rows = [];
@@ -40,10 +43,10 @@ export default async function Squad({ params, searchParams }: { params: Promise<
           <Link className="btn btn-sm" href={`/auction-live/${id}`}>Auction board</Link></div>
       </header>
       <Flash sp={sp} />
-      <p className="mb-3 text-sm text-slate-600">The team owns its players – enter each one in any category they are eligible for (ticked = entered). Untick to withdraw a player from a category that has not been played yet.</p>
+      <p className="mb-3 text-sm text-slate-600">The team owns its players – enter each one in any category they are eligible for (ticked = entered). In a team category the ticked players are the members of the team’s entry. Untick to withdraw from a category that has not been played yet.</p>
       <form action={saveSquadEntries.bind(null, id, team.team_id)} className="card overflow-x-auto" data-squad-form>
         <Back to={back} />
-        {rows.length ? <table className="tbl text-sm"><thead><tr><th>Player</th><th>Level</th>{el.cats.map((k) => <th key={k.id} className="text-center">{k.name}<div className="text-xs font-normal normal-case text-slate-500">{counts.get(String(k.id)) ?? 0} entered</div></th>)}</tr></thead>
+        {rows.length ? <table className="tbl text-sm"><thead><tr><th>Player</th><th>Level</th>{el.cats.map((k) => <th key={k.id} className="text-center">{k.name}<div className="text-xs font-normal normal-case text-slate-500">{k.competition_type === 'TEAM' ? `team · ${counts.get(String(k.id)) ?? 0} member(s)${k.min_members ? ` of ${k.min_members}–${k.max_members ?? '?'}` : ''}` : `${counts.get(String(k.id)) ?? 0} entered`}</div></th>)}</tr></thead>
           <tbody>{rows.map(({ p, fits }) => { const key = p.person_id ? `p${p.person_id}` : `g${p.guest_id}`; return (
             <tr key={p.id} data-player={p.person_name ?? p.guest_name}><td className="font-medium">{p.person_name ?? p.guest_name}<div className="text-xs text-slate-500">{p.number ?? p.guest_number} · bought for {Number(p.price)}{p.status_code === 'RETAINED' ? ' (retained)' : ''}</div></td>
               <td className="text-xs">{levelLabel(p.level_code)}</td>

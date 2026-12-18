@@ -17,13 +17,14 @@ export function baseFor(ac: Record<string, any>, level: string) {
 }
 
 /**
- * The individual categories of the competition each student / guest is eligible for (the team that owns a
- * player may enter them in any of these).
+ * The categories of the competition each student / guest is eligible for (the team that owns a player may enter
+ * them in any of these – in a team category, as a member of the team's entry).
  */
 export async function eligibilityOf(enterpriseId: string, competitionId: string) {
   const c = await loadCompetition(competitionId, enterpriseId);
   if (!c) throw new Error('Competition not found');
-  const cats = (await compCategories(c)).filter((k) => k.competition_type !== 'TEAM');
+  // individual and team categories (in a team category the rules apply to every member)
+  const cats = await compCategories(c);
   const rules = await sql`select r.field_code, r.operator, r.value, cc.id cc_id from cmp_category_rule r join cmp_comp_category cc on cc.category_id = r.category_id where cc.competition_id = ${competitionId}`;
   const rulesOf = (k: any) => rules.filter((r) => String(r.cc_id) === String(k.id)) as unknown as Rule[];
   const describe = await ruleNamer(enterpriseId);

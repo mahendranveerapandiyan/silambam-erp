@@ -29,7 +29,7 @@ export async function createAuction(fd: FormData) {
     const [prev] = o.previous_auction_id ? await sql`select id from cmp_auction where id = ${o.previous_auction_id} and enterprise_id = ${u.enterpriseId}` : [];
     const [a] = await sql`insert into cmp_auction ${sql({ enterprise_id: u.enterpriseId, competition_id: c.id, name: o.name, auction_date: o.auction_date, previous_auction_id: prev?.id ?? null, config: {} as any, created_by: u.username, last_updated_by: u.username })} returning id`;
     // the individual categories of the competition, base credit 200 / 300 (100 / 200 for "below 10" categories)
-    for (const k of await sql`select cc.id, k.name from cmp_comp_category cc join cmp_category k on k.id = cc.category_id where cc.competition_id = ${c.id} and k.competition_type <> 'TEAM'`) {
+    for (const k of await sql`select cc.id, k.name from cmp_comp_category cc join cmp_category k on k.id = cc.category_id where cc.competition_id = ${c.id}`) {
       const young = /(below|under|u)[\s-]*(10|ten)\b/i.test(k.name);
       await sql`insert into cmp_auction_category ${sql({ auction_id: a.id, comp_category_id: k.id, base_normal: young ? 100 : 200, base_state: young ? 200 : 300, base_national: young ? 300 : 400, base_international: young ? 400 : 500 })}`;
     }
@@ -391,6 +391,7 @@ export async function saveSquadEntries(id: string, teamId: string, fd: FormData)
         const name = p.person_name ?? p.guest_name;
         const fits = p.person_id ? el.student(String(p.person_id)) : el.guest((await tx`select * from cmp_guest where id = ${p.guest_id}`)[0]);
         for (const { k, e } of fits) {
+          if (k.competition_type === 'TEAM') continue; // team categories below
           const ticked = want.has(`${key}:${k.id}`);
           const [cur] = await tx`select * from cmp_entry where comp_category_id = ${k.id} and status_code <> 'WITHDRAWN'
             and ${p.person_id ? tx`person_id = ${p.person_id}` : tx`guest_id = ${p.guest_id}`}`;
@@ -411,6 +412,52 @@ export async function saveSquadEntries(id: string, teamId: string, fd: FormData)
             await tx`update cmp_entry set status_code = 'WITHDRAWN' where id = ${cur.id}`;
             removed++;
           }
+        }
+      }
+      // team categories: the ticked players are the members of the team's entry (students only – guests cannot be team members)
+      for (const k of el.cats.filter((x) => x.competition_type === 'TEAM')) {
+        const members: string[] = [];
+        for (const p of owned) {
+          if (!want.has(`${p.person_id ? `p${p.person_id}` : `g${p.guest_id}`}:${k.id}`)) continue;
+          const name = p.person_name ?? p.guest_name;
+          if (!p.person_id) throw new Error(`${name}: guests cannot be members of a team entry`);
+          const f = el.student(String(p.person_id)).find((x) => String(x.k.id) === String(k.id));
+          if (!f?.e.ok) throw new Error(`${name} cannot play ${k.name}: ${f?.e.why.join('; ') ?? 'not an active student'}`);
+          members.push(String(p.person_id));
+        }
+        const [cur] = await tx`select * from cmp_entry where comp_category_id = ${k.id} and team_id = ${teamId} and status_code <> 'WITHDRAWN'`;
+        const curMembers = cur ? (await tx`select person_id from cmp_entry_member where entry_id = ${cur.id} and substitute_flag = 'N'`).map((r) => String(r.person_id)) : [];
+        if (!members.length && !cur) continue;
+        const same = members.length === curMembers.length && members.every((m) => curMembers.includes(m));
+        if (same) continue;
+        const used = cur ? (await tx`select 1 from cmp_bout where red_entry_id = ${cur.id} or blue_entry_id = ${cur.id} union all select 1 from cmp_skill_score where entry_id = ${cur.id} limit 1`).length > 0 : false;
+        if (used) { kept.push(`${k.name} (team already played – members kept)`); continue; }
+        if (!members.length) {
+          if (cur.fee_demand_id) await cancelDemandIfUnpaid(tx as any, String(cur.fee_demand_id));
+          await tx`update cmp_entry set status_code = 'WITHDRAWN' where id = ${cur.id}`;
+          removed++;
+          continue;
+        }
+        if (k.min_members && members.length < k.min_members) throw new Error(`${k.name} needs at least ${k.min_members} member(s) – ${members.length} ticked`);
+        if (k.max_members && members.length > k.max_members) throw new Error(`${k.name} allows at most ${k.max_members} member(s) – ${members.length} ticked`);
+        const [busy] = await tx`select (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = m.person_id order by effective_start_date desc limit 1) n, t.name team
+          from cmp_entry_member m join cmp_entry e on e.id = m.entry_id join cmp_team t on t.id = e.team_id
+          where e.comp_category_id = ${k.id} and e.status_code <> 'WITHDRAWN' and e.team_id <> ${teamId} and m.person_id in ${tx(members)} limit 1`;
+        if (busy) throw new Error(`${busy.n} is already in ${busy.team} in ${k.name}`);
+        let entryId = cur?.id;
+        if (!cur) {
+          const cs = await categoryOpen(k);
+          if (!cs.open || cs.fixtures) throw new Error(`${k.name}: ${cs.why}`);
+          const [{ n: cnt }] = await tx`select count(*)::int n from cmp_entry where comp_category_id = ${k.id} and team_id is not null and status_code <> 'WITHDRAWN'`;
+          if (k.max_teams && cnt >= k.max_teams) throw new Error(`${k.name} is full (${k.max_teams} teams)`);
+          await tx`delete from cmp_entry where comp_category_id = ${k.id} and team_id = ${teamId} and status_code = 'WITHDRAWN'`;
+          entryId = (await tx`insert into cmp_entry ${tx({ comp_category_id: k.id, team_id: teamId, registered_by: u.username })} returning id`)[0].id;
+          added++;
+        }
+        await tx`delete from cmp_entry_member where entry_id = ${entryId} and substitute_flag = 'N' and person_id not in ${tx(members)}`;
+        for (const m of members) if (!curMembers.includes(m)) {
+          await tx`insert into cmp_entry_member (entry_id, person_id) values (${entryId}, ${m}) on conflict do nothing`;
+          if (!cur && (await feeFor(tx, u, el.c, k, m, String(entryId)))) fees++;
         }
       }
     });
