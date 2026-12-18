@@ -2,7 +2,7 @@
 import { sql } from '@/lib/db';
 import { requirePriv, can } from '@/lib/auth';
 import { act, backOf, formObj } from '@/lib/util';
-import { selectedPeople, massAssignment, massTerminate, massNotify, massLogins } from '@/lib/massActions';
+import { selectedPeople, massAssignment, massTerminate, massNotify, massLogins, massPromote } from '@/lib/massActions';
 import type { PersonKind } from '@/lib/people';
 
 const base = (k: PersonKind) => (k === 'STUDENT' ? '/students' : '/staff');
@@ -24,6 +24,14 @@ export async function runMass(kind: PersonKind, fd: FormData) {
         const [a] = await sql`select f.name from action_f f where f.id = ${o.action_id} order by effective_start_date desc limit 1`;
         title = `${a?.name ?? 'Action'} from ${o.effective_date}`;
         results = await massAssignment(u, kind, people as any, o);
+        break;
+      }
+      case 'PROMOTE': {
+        if (kind !== 'STUDENT' || !can(u, actPriv, 'WRITE')) throw new Error('You may not record assignment actions');
+        if (!o.promote_action_id || !o.promote_date) throw new Error('Choose the action and the effective date');
+        const [a] = await sql`select f.name from action_f f where f.id = ${o.promote_action_id} order by effective_start_date desc limit 1`;
+        title = `${a?.name ?? 'Promotion'} to the next grade from ${o.promote_date}`;
+        results = await massPromote(u, people as any, { action_id: o.promote_action_id, effective_date: o.promote_date, academic_year_id: o.promote_year, action_reason_code: o.promote_reason, comments: o.promote_comments });
         break;
       }
       case 'TERMINATE':

@@ -3,7 +3,7 @@ import type { SessionUser } from '@/lib/auth';
 import { can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { selectedPeople } from '@/lib/massActions';
-import { actionAndReasonOptions, type PersonKind } from '@/lib/people';
+import { actionAndReasonOptions, actionByType, type PersonKind } from '@/lib/people';
 import { datedLookupOptions, datedRefOptions } from '@/lib/dt';
 import { myClasses } from '@/lib/scope';
 import { leavingReasons } from '@/lib/separation';
@@ -28,6 +28,13 @@ export async function MassAction({ u, kind, sp }: { u: SessionUser; kind: Person
   const { actions, reasons } = await actionAndReasonOptions(E, kind, 'OTHER');
   const D = (name: string, options: any[], extra: Record<string, any> = {}) => <DatedSelect name={name} options={options} dateField="effective_date" empty="— keep as is —" {...extra} />;
   const results = (job?.results ?? null) as Result[] | null;
+  const promotion = stu ? await actionByType(E, 'STUDENT', 'PROMOTION', today) : null;
+  const years = stu ? await sql`select id, name from academic_year where enterprise_id = ${E} order by start_date desc` : [];
+  // what the bulk promotion would do for the ticked students
+  const gradeMix = stu && people.length ? await sql`select g.name cur, (select n.name from student_grade_f n where n.id = g.next_grade_id and ${today}::date between n.effective_start_date and n.effective_end_date) next, count(*)::int n
+    from assignment a join assignment_f af on af.id = a.id and ${today}::date between af.effective_start_date and af.effective_end_date
+    left join student_grade_f g on g.id = af.student_grade_id and ${today}::date between g.effective_start_date and g.effective_end_date
+    where a.assignment_type = 'STUDENT' and a.person_id in ${sql(people.map((p) => String(p.person_id)))} group by g.name, g.next_grade_id, g.sequence_no order by g.sequence_no nulls first, g.name` : [];
   const recent = await sql`select id, title, creation_date, created_by, jsonb_array_length(results) n from bulk_job where enterprise_id = ${E} and person_kind = ${kind} and job_type = 'MASS' order by id desc limit 8`;
   const exportHref = `/api/people-export?${new URLSearchParams([['kind', kind], ...people.map((p) => ['ids', String(p.person_id)])])}`;
   return (
@@ -54,10 +61,12 @@ export async function MassAction({ u, kind, sp }: { u: SessionUser; kind: Person
           <Field label="What to do *">
             <select name="mass_action" className="input max-w-md" defaultValue={canAct ? 'ASSIGNMENT' : 'NOTIFY'}>
               {canAct && <option value="ASSIGNMENT">{stu ? 'Assignment action – transfer, class change, promote, suspend, withdraw …' : 'Assignment action – transfer, promotion, department / job change …'}</option>}
+              {stu && canAct && <option value="PROMOTE">Promote to the next grade</option>}
               {!stu && canAct && <option value="TERMINATE">Terminate</option>}
               <option value="NOTIFY">Send a notification</option>
               <option value="LOGINS">{stu ? 'Create parent logins (mobile number) where missing' : 'Create logins where missing'}</option>
               <option value="EXPORT">Export to Excel</option>
+              <option value="EXCEL_UPDATE">Correct / update in Excel</option>
             </select>
           </Field>
           <ShowFor select="mass_action" />
@@ -91,6 +100,21 @@ export async function MassAction({ u, kind, sp }: { u: SessionUser; kind: Person
               </div>
             </div>
           )}
+          {stu && canAct && (
+            <div data-show-for-mass_action="PROMOTE" className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Field label="Action *"><DatedSelect name="promote_action_id" options={actions} dateField="promote_date" required empty="Choose…" value={promotion ? String(promotion.id) : undefined} /></Field>
+                <Field label="Effective Date *"><input type="date" name="promote_date" defaultValue={today} required className="input" /></Field>
+                <Field label="Academic Year"><select name="promote_year" className="input" defaultValue="AUTO">
+                  <option value="AUTO">The year of the effective date</option><option value="">— keep as is —</option>
+                  {years.map((y) => <option key={y.id} value={String(y.id)}>{y.name}</option>)}</select></Field>
+                <Field label="Comments"><input name="promote_comments" className="input" /></Field>
+              </div>
+              <p className="muted">Each student moves to the <b>Next Grade</b> of their current grade (Setup › Student Grades). Class, section, fees and the rest stay as they are. Students whose grade has no next grade are listed as failed, so you can do them on their own page.</p>
+              {gradeMix.length > 0 && <table className="tbl text-sm max-w-xl" data-promote-preview><thead><tr><th>Current grade</th><th>Moves to</th><th>Students</th></tr></thead>
+                <tbody>{gradeMix.map((g) => <tr key={`${g.cur}`} className={g.next ? '' : 'bg-red-50'}><td>{g.cur ?? '— no grade —'}</td><td>{g.next ?? 'no next grade set'}</td><td>{g.n}</td></tr>)}</tbody></table>}
+            </div>
+          )}
           {!stu && canAct && (
             <div data-show-for-mass_action="TERMINATE" className="grid gap-3 sm:grid-cols-4">
               <Field label="Notification Date *"><input type="date" name="notification_date" defaultValue={today} required className="input" /></Field>
@@ -106,8 +130,11 @@ export async function MassAction({ u, kind, sp }: { u: SessionUser; kind: Person
             <Field label="Message" className="sm:col-span-4"><textarea name="body" rows={3} className="input" /></Field>
           </div>
           <div data-show-for-mass_action="LOGINS"><p className="text-sm">{stu ? 'For each student without a parent login: the user name is the primary contact’s mobile number; if that number already has a parent login, the student is added to it.' : 'For each staff member without a login: the user name follows User Name Rules, with the Staff role.'} Temporary passwords are in the results file.</p></div>
+          <div data-show-for-mass_action="EXCEL_UPDATE" className="space-y-2"><p className="text-sm">Download the ticked people with their current details, change the cells and choose Correct or Update on each changed row, then upload the sheet on the Correct &amp; Update page.</p>
+            <div className="flex gap-2"><a className="btn btn-primary" href={`/api/people-update?${new URLSearchParams([['kind', kind], ...people.map((p) => ['ids', String(p.person_id)])])}`} data-update-ticked>Download current data</a>
+              <Link className="btn" href={`${base}/excel-update?${new URLSearchParams(people.map((p) => ['ids', String(p.person_id)]))}`}>Open Correct &amp; Update page</Link></div></div>
           <div data-show-for-mass_action="EXPORT"><a className="btn btn-primary" href={exportHref} data-export>Download Excel</a></div>
-          <div data-show-for-mass_action="ASSIGNMENT,TERMINATE,NOTIFY,LOGINS"><ConfirmButton className="btn btn-primary" message={`Do this for ${people.length} ${stu ? 'student(s)' : 'staff member(s)'}?`}>Run for {people.length}</ConfirmButton></div>
+          <div data-show-for-mass_action="ASSIGNMENT,PROMOTE,TERMINATE,NOTIFY,LOGINS"><ConfirmButton className="btn btn-primary" message={`Do this for ${people.length} ${stu ? 'student(s)' : 'staff member(s)'}?`}>Run for {people.length}</ConfirmButton></div>
         </form>
       )}
       <div className="card mt-4"><h2 className="h2">Earlier mass actions</h2>

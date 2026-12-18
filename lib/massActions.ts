@@ -9,7 +9,7 @@ import { createLogin } from './hire';
 import { makeUsername, personLoginInfo } from './usernames';
 import { mobileUsername, tempPassword } from './siblings';
 import { studentScopeSql } from './scope';
-import { fullName, personAsOf, nm, type PersonKind } from './people';
+import { fullName, personAsOf, nm, academicYearOn, type PersonKind } from './people';
 import { fmtDate, todayISO } from './util';
 import type { Result } from './bulkPeople';
 
@@ -45,6 +45,31 @@ const each = async (people: P[], fn: (p: P) => Promise<Partial<Result> & { messa
 
 export const massAssignment = (u: SessionUser, kind: PersonKind, people: P[], o: Record<string, string | null>) =>
   each(people, async (p) => ({ message: (await applyAssignmentAction(u, kind, String(p.person_id), { ...o, mode: 'UPDATE' }, { keepCurrent: true })).msg }));
+
+/**
+ * Students: each one moves to the next grade of their current grade (Setup › Student Grades › Next Grade),
+ * with the promotion action from the effective date. Academic year AUTO = the year that holds the date.
+ * Everything else stays as each student has it.
+ */
+export const massPromote = (u: SessionUser, people: P[], o: Record<string, string | null>) =>
+  each(people, async (p) => {
+    const date = o.effective_date!;
+    const [g] = await sql`select af.student_grade_id cur,
+        (select name from student_grade_f x where x.id = af.student_grade_id order by (${date}::date between x.effective_start_date and x.effective_end_date) desc, x.effective_start_date desc limit 1) cur_name,
+        (select next_grade_id from student_grade_f x where x.id = af.student_grade_id and ${date}::date between x.effective_start_date and x.effective_end_date) next_id
+      from assignment a join assignment_f af on af.id = a.id and ${date}::date between af.effective_start_date and af.effective_end_date
+      where a.person_id = ${p.person_id} and a.assignment_type = 'STUDENT'`;
+    if (!g) throw new Error(`No student record is effective on ${date}`);
+    if (!g.cur) throw new Error('No grade / level is set on the student record – promote this one on their page');
+    if (!g.next_id) throw new Error(`${g.cur_name} has no Next Grade (Setup › Student Grades) – set it, or promote this one on their page`);
+    const [n] = await sql`select name from student_grade_f where id = ${g.next_id} and ${date}::date between effective_start_date and effective_end_date`;
+    if (!n) throw new Error(`The next grade of ${g.cur_name} is not effective on ${date}`);
+    let year = o.academic_year_id;
+    if (year === 'AUTO') year = (await academicYearOn(u.enterpriseId, date))?.id?.toString() ?? null;
+    const r = await applyAssignmentAction(u, 'STUDENT', String(p.person_id), { action_id: o.action_id, effective_date: date, action_reason_code: o.action_reason_code, comments: o.comments,
+      student_grade_id: String(g.next_id), academic_year_id: year || null, mode: 'UPDATE' }, { keepCurrent: true });
+    return { message: `${g.cur_name} → ${n.name}. ${r.msg}` };
+  });
 
 /** Staff: terminate all; an empty last working date = each one's notice period from the notification date. */
 export const massTerminate = (u: SessionUser, people: P[], o: Record<string, string | null>) =>

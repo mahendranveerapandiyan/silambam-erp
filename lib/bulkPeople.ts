@@ -231,7 +231,7 @@ export async function readUpload(enterpriseId: string, kind: PersonKind, data: B
 }
 
 // ------------------------------------------------------------------ turning a row into the form
-async function refId(enterpriseId: string, entityKey: string, v: string, date: string, parent?: { field: string; id: string | null }) {
+export async function refId(enterpriseId: string, entityKey: string, v: string, date: string, parent?: { field: string; id: string | null }) {
   const e = ENTITIES[entityKey];
   const rows = await sql`select b.id from ${sql(e.table)} b join ${sql(e.table + '_f')} f on f.id = b.id and ${date}::date between f.effective_start_date and f.effective_end_date
     where b.enterprise_id = ${enterpriseId} and (upper(b.code) = upper(${v}) or upper(f.name) = upper(${v})) ${parent?.id ? sql`and f.${sql(parent.field)} = ${parent.id}` : sql``} limit 2`;

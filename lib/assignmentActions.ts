@@ -18,9 +18,10 @@ const ASG_KEYS = ['legal_employer_id', 'business_unit_id', 'branch_id', 'locatio
 /**
  * An assignment action (promotion, transfer, withdrawal …) for one person.
  * `keepCurrent`: values not given keep what the person has on the date (mass actions).
+ * `dryRun`: every check is done, nothing is saved (Excel upload check).
  * `fd`: the form, for mandatory-field checks and additional fields (single-person form only).
  */
-export async function applyAssignmentAction(u: SessionUser, kind: PersonKind, personId: string, o: Record<string, string | null>, opts: { fd?: FormData; keepCurrent?: boolean } = {}) {
+export async function applyAssignmentAction(u: SessionUser, kind: PersonKind, personId: string, o: Record<string, string | null>, opts: { fd?: FormData; keepCurrent?: boolean; dryRun?: boolean } = {}) {
   const date = o.effective_date;
   if (!date || !o.action_id) throw new Error('Action and effective date are required');
   await guard(u, kind, personId, date);
@@ -61,6 +62,7 @@ export async function applyAssignmentAction(u: SessionUser, kind: PersonKind, pe
   if (!terminating && opts.fd) await enforceRequired(u.enterpriseId, `${kind}_ASSIGNMENT`, opts.fd, { skip: ['pb_value', 'nt_value', 'fee_amount'] });
   const vals: Record<string, any> = terminating ? {} : await assignmentVals(u, kind, input, date, personId);
   if (!terminating) vals.attributes = opts.fd ? await parseAttributes(u.enterpriseId, `${kind}_ASSIGNMENT`, opts.fd, cur.attributes ?? {}) : cur.attributes ?? {};
+  if (opts.dryRun) return { action, cur, correcting, msg: 'checked' };
   await sql.begin((tx) =>
     dtChange(tx, 'assignment', a.id, date, correcting ? 'CORRECT' : 'UPDATE', {
       ...vals,
