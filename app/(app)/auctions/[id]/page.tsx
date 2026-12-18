@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDate, fmtDateTime } from '@/lib/util';
-import { loadAuction, auctionPlayers, teamBalances, OVERBID_MODES } from '@/lib/auction';
+import { loadAuction, auctionPlayers, teamBalances, OVERBID_MODES, LEVELS, levelLabel } from '@/lib/auction';
 import { PageHeader, Flash, Back, Badge, Field, Tabs, Empty, type SP, s } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import {
@@ -25,7 +25,7 @@ export default async function Auction({ params, searchParams }: { params: Promis
   const cfg = a.cfg;
   const teams = await teamBalances(a);
   const players = await auctionPlayers(id);
-  const cats = await sql`select cc.id, k.name, ac.comp_category_id is not null chosen, ac.base_state, ac.base_normal, ac.mandatory_flag,
+  const cats = await sql`select cc.id, k.name, ac.comp_category_id is not null chosen, ac.base_state, ac.base_normal, ac.base_national, ac.base_international, ac.mandatory_flag,
       (select count(*) from cmp_entry e where e.comp_category_id = cc.id and e.status_code <> 'WITHDRAWN')::int entries
     from cmp_comp_category cc join cmp_category k on k.id = cc.category_id left join cmp_auction_category ac on ac.comp_category_id = cc.id and ac.auction_id = ${id}
     where cc.competition_id = ${a.competition_id} order by k.name`;
@@ -86,9 +86,10 @@ export default async function Auction({ params, searchParams }: { params: Promis
           <Back to={back} />
           <h2 className="h2">Categories & base credit</h2>
           <p className="muted mb-2">The players of the ticked categories go into the pool. Base credit depends on whether the player has played a state match.</p>
-          <table className="tbl text-sm"><thead><tr><th /><th>Category</th><th>Entries</th><th>Base – played state</th><th>Base – not played</th><th>Mandatory</th></tr></thead>
+          <table className="tbl text-sm"><thead><tr><th /><th>Category</th><th>Entries</th><th>Base – normal</th><th>State player</th><th>National player</th><th>International player</th><th>Mandatory</th></tr></thead>
             <tbody>{cats.map((k) => <tr key={k.id} data-cat={k.name}><td><input type="checkbox" name="cat" value={String(k.id)} defaultChecked={k.chosen} /></td><td className="font-medium">{k.name}</td><td>{k.entries}</td>
-              <td><input name={`bs_${k.id}`} type="number" min="0" defaultValue={k.base_state ?? 300} className="input w-24" /></td><td><input name={`bn_${k.id}`} type="number" min="0" defaultValue={k.base_normal ?? 200} className="input w-24" /></td>
+              <td><input name={`bn_${k.id}`} type="number" min="0" defaultValue={k.base_normal ?? 200} className="input w-20" /></td><td><input name={`bs_${k.id}`} type="number" min="0" defaultValue={k.base_state ?? 300} className="input w-20" /></td>
+              <td><input name={`bnat_${k.id}`} type="number" min="0" defaultValue={k.base_national ?? 400} className="input w-20" /></td><td><input name={`bint_${k.id}`} type="number" min="0" defaultValue={k.base_international ?? 500} className="input w-20" /></td>
               <td><input type="checkbox" name={`m_${k.id}`} value="Y" defaultChecked={k.chosen ? k.mandatory_flag === 'Y' : true} /></td></tr>)}</tbody></table>
           {w && <button className="btn btn-primary mt-3">Save categories</button>}
         </form>
@@ -146,18 +147,18 @@ export default async function Auction({ params, searchParams }: { params: Promis
         )}
         <form action={savePool.bind(null, id)} className="card overflow-x-auto" data-pool>
           <Back to={back} />
-          {players.length ? <table className="tbl text-sm"><thead><tr><th>#</th><th>Player</th><th>Category</th><th>Played state</th><th>Base credit</th><th>Status</th><th>Team / price</th><th /></tr></thead>
+          {players.length ? <table className="tbl text-sm"><thead><tr><th>#</th><th>Player</th><th>Can play</th><th>Level</th><th>Base credit</th><th>Status</th><th>Team / price</th><th /></tr></thead>
             <tbody>{players.map((p) => { const open = ['POOL', 'UNSOLD'].includes(p.status_code); return (
               <tr key={p.id} data-player={p.name}><td>{open ? <input name={`order_${p.id}`} type="number" defaultValue={p.order_no ?? ''} className="input w-16" /> : p.order_no}</td>
-                <td className="font-medium">{p.name}<div className="text-xs text-slate-500">{p.number}{p.guest ? ` · guest${p.school_name ? ` – ${p.school_name}` : ''}` : ''}</div></td><td>{p.category_name}</td>
-                <td>{open ? <input type="checkbox" name={`state_${p.id}`} value="Y" defaultChecked={p.state_flag === 'Y'} /> : p.state_flag === 'Y' ? 'Yes' : 'No'}</td>
+                <td className="font-medium">{p.name}<div className="text-xs text-slate-500">{p.number}{p.guest ? ` · guest${p.school_name ? ` – ${p.school_name}` : ''}` : ''}</div></td><td className="text-xs">{p.eligible_names || p.category_name}<div className="text-slate-400">base from {p.category_name}</div></td>
+                <td>{open ? <select name={`level_${p.id}`} defaultValue={p.level_code} className="input w-40">{LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : levelLabel(p.level_code)}</td>
                 <td>{open ? <input name={`base_${p.id}`} type="number" min="0" defaultValue={Number(p.base_credit)} className="input w-24" /> : Number(p.base_credit)}</td>
                 <td><Badge color={P_COLOR[p.status_code]}>{p.status_code}</Badge>{p.round_no > 1 && <span className="ml-1 text-xs">round {p.round_no}</span>}</td>
                 <td>{p.team_name ? `${p.team_name} · ${Number(p.price)}` : '—'}{p.note && <div className="text-xs text-slate-500">{p.note}</div>}</td>
                 <td>{w && p.status_code === 'RETAINED' && <button formAction={playerAction.bind(null, id, String(p.id), 'RETURN')} className="btn btn-sm">Undo retention</button>}
                   {w && ['UNSOLD', 'WITHDRAWN'].includes(p.status_code) && <button formAction={playerAction.bind(null, id, String(p.id), 'REPOOL')} className="btn btn-sm">Back to pool</button>}</td></tr>); })}</tbody></table>
             : <Empty>The pool is empty – add the registered players.</Empty>}
-          {w && players.length > 0 && <p className="mt-3 flex items-center gap-3"><button className="btn btn-primary">Save pool</button><span className="muted">Ticking “played state” sets the base credit of the category; you can also type a base credit.</span></p>}
+          {w && players.length > 0 && <p className="mt-3 flex items-center gap-3"><button className="btn btn-primary">Save pool</button><span className="muted">Changing the level sets the base credit; you can also type a base credit.</span></p>}
         </form>
       </div>}
 
@@ -166,11 +167,11 @@ export default async function Auction({ params, searchParams }: { params: Promis
           const squad = players.filter((p) => String(p.team_id ?? '') === t.team_id && ['SOLD', 'RETAINED'].includes(p.status_code));
           return (
             <div key={t.team_id} className={`card ${t.available < 0 ? 'ring-2 ring-red-400' : ''}`} data-squad={t.name}>
-              <div className="mb-2 flex items-center gap-2">{t.has_logo && <img src={`/api/team-logo/${t.team_id}`} alt="" className="h-9 w-9 rounded object-contain" />}<h2 className="h2 mb-0">{t.name}</h2></div>
+              <div className="mb-2 flex items-center gap-2"><Link className="btn btn-sm order-last ml-auto" href={`/auction-live/${id}/squad?team=${t.team_id}`}>Enter in categories</Link>{t.has_logo && <img src={`/api/team-logo/${t.team_id}`} alt="" className="h-9 w-9 rounded object-contain" />}<h2 className="h2 mb-0">{t.name}</h2></div>
               <div className="mb-2 text-sm">Credit <b>{t.total}</b> · spent <b>{t.spent}</b> · left <b className={t.available < 0 ? 'text-red-700' : 'text-green-700'}>{t.available}</b> · {t.squad} player(s){t.marks ? <> · fair play <b className="text-red-700">{t.marks}</b></> : null}</div>
               {t.available < 0 && <p className="mb-2 rounded bg-red-50 p-2 text-sm text-red-800">Over the credit by {-t.available}: return one or more players worth at least that (the fair play mark stays).</p>}
               {t.missing.length > 0 && <p className="mb-2 text-xs text-amber-700">No player yet in: {t.missing.join(', ')}</p>}
-              <table className="tbl text-sm"><tbody>{squad.map((p) => <tr key={p.id}><td>{p.name}<div className="text-xs text-slate-500">{p.category_name}{p.status_code === 'RETAINED' ? ' · retained' : ''}</div></td><td>{Number(p.price)}</td>
+              <table className="tbl text-sm"><tbody>{squad.map((p) => <tr key={p.id}><td>{p.name}<div className="text-xs text-slate-500">can play {p.eligible_names || p.category_name}{p.status_code === 'RETAINED' ? ' · retained' : ''}</div></td><td>{Number(p.price)}</td>
                 <td>{w && <form action={playerAction.bind(null, id, String(p.id), 'RETURN')}><Back to={back} /><ConfirmButton className="btn btn-sm" message={`Return ${p.name}? ${Number(p.price)} credits go back to ${t.name}.`}>Return</ConfirmButton></form>}</td>
                 <td>{w && <form action={playerAction.bind(null, id, String(p.id), 'WITHDRAW')}><Back to={back} /><ConfirmButton className="btn btn-sm" message={`${p.name} withdraws from the tournament?`}>Withdrew</ConfirmButton></form>}</td></tr>)}</tbody></table>
             </div>);

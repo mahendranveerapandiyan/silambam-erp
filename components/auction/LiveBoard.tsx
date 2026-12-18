@@ -49,6 +49,7 @@ export function LiveBoard({ auctionId, initial, needsAck }: { auctionId: string;
         <div><h1 className="text-xl font-bold sm:text-2xl">{st.name}</h1><div className="text-sm text-slate-500">{st.competition} · round {st.round}</div></div>
         <span className={`rounded-full px-3 py-1 text-sm font-semibold ${st.status === 'LIVE' ? 'animate-pulse bg-green-600 text-white' : 'bg-slate-200 text-slate-700'}`} data-live-status>{statusText[st.status] ?? st.status}</span>
         <div className="ml-auto flex gap-3 text-sm"><span>Pool <b>{st.counts.pool}</b></span><span>Sold <b>{st.counts.sold}</b></span><span>Retained <b>{st.counts.retained}</b></span><span>Unsold <b>{st.counts.unsold}</b></span></div>
+        {(st.auctioneer || st.myTeams.length > 0) && <a className="btn btn-sm" href={`/auction-live/${auctionId}/squad`} data-squad-link>{st.auctioneer ? 'Squads & categories' : 'My squad & categories'}</a>}
         <a className="btn btn-sm" href={st.auctioneer ? `/auctions/${auctionId}` : '/auctions'}>Back</a>
       </header>
 
@@ -63,9 +64,9 @@ export function LiveBoard({ auctionId, initial, needsAck }: { auctionId: string;
           {p ? <div className="flex flex-col gap-5 sm:flex-row">
             {p.photo ? <img src={p.photo} alt="" className="h-40 w-40 shrink-0 rounded-xl object-cover" /> : <div className="flex h-40 w-40 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-4xl font-bold text-slate-600">{String(p.name).split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}</div>}
             <div className="flex-1">
-              <div className="text-sm uppercase tracking-wide text-slate-500">{p.category}{p.round > 1 ? ` · round ${p.round}` : ''}</div>
+              <div className="text-sm uppercase tracking-wide text-slate-500">Can play: {p.category}{p.round > 1 ? ` · round ${p.round}` : ''}</div>
               <h2 className="text-3xl font-bold" data-player-name>{p.name}</h2>
-              <div className="mb-3 text-sm text-slate-600">{p.number}{p.school ? ` · ${p.school}` : ''} · base credit <b>{p.base}</b> {p.state && <span className="ml-1 rounded bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">State match player</span>}</div>
+              <div className="mb-3 text-sm text-slate-600">{p.number}{p.school ? ` · ${p.school}` : ''} · base credit <b>{p.base}</b> {p.state && <span className="ml-1 rounded bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">{p.level}</span>}</div>
               <div className="rounded-xl bg-slate-900 p-4 text-white" data-top-bid>
                 {st.top ? <><div className="text-sm opacity-70">Highest bid</div><div className="text-4xl font-extrabold" style={{ color: '#fff' }}>{st.top.amount}</div><div className="text-lg" style={{ color: '#fff' }}>{st.top.team}</div></>
                   : <><div className="text-sm opacity-70">No bids yet</div><div className="text-2xl font-bold" style={{ color: '#fff' }}>Opening bid {p.base}</div></>}

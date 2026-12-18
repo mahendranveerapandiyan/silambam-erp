@@ -6,7 +6,8 @@ import { feeFor, notifyRegistered } from '@/lib/cmpRegister';
 import type { Rule } from '@/lib/tournament';
 import { act, backOf, formObj } from '@/lib/util';
 import { notify } from '@/lib/notifications';
-import { loadAuction, auctionConfig, fillPool, syncPlayTeam, closeAuction, teamBalances } from '@/lib/auction';
+import { loadAuction, auctionConfig, fillPool, syncPlayTeam, closeAuction, teamBalances, auctionRole, eligibilityOf, baseFor, LEVELS } from '@/lib/auction';
+import { cancelDemandIfUnpaid } from '@/lib/fees';
 
 const AUC = 'CD_AUCTION_PRV';
 const num = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -30,7 +31,7 @@ export async function createAuction(fd: FormData) {
     // the individual categories of the competition, base credit 200 / 300 (100 / 200 for "below 10" categories)
     for (const k of await sql`select cc.id, k.name from cmp_comp_category cc join cmp_category k on k.id = cc.category_id where cc.competition_id = ${c.id} and k.competition_type <> 'TEAM'`) {
       const young = /(below|under|u)[\s-]*(10|ten)\b/i.test(k.name);
-      await sql`insert into cmp_auction_category ${sql({ auction_id: a.id, comp_category_id: k.id, base_state: young ? 200 : 300, base_normal: young ? 100 : 200 })}`;
+      await sql`insert into cmp_auction_category ${sql({ auction_id: a.id, comp_category_id: k.id, base_normal: young ? 100 : 200, base_state: young ? 200 : 300, base_national: young ? 300 : 400, base_international: young ? 400 : 500 })}`;
     }
     for (const t of await sql`select team_id from cmp_competition_team where competition_id = ${c.id}`) await sql`insert into cmp_auction_team (auction_id, team_id) values (${a.id}, ${t.team_id}) on conflict do nothing`;
     return { to: `/auctions/${a.id}`, msg: 'Auction created with the categories and teams of the competition. Check the rules, owners and base credits, then fill the player pool.' };
@@ -68,11 +69,14 @@ export async function saveAuctionCategories(id: string, fd: FormData) {
         await sql`delete from cmp_auction_category where auction_id = ${id} and comp_category_id = ${kid}`;
         continue;
       }
-      const v = { base_state: num(o[`bs_${kid}`]) ?? 300, base_normal: num(o[`bn_${kid}`]) ?? 200, mandatory_flag: o[`m_${kid}`] === 'Y' ? 'Y' : 'N' };
-      if (v.base_state < 0 || v.base_normal < 0) throw new Error('Base credits must be 0 or more');
-      await sql`insert into cmp_auction_category ${sql({ auction_id: id, comp_category_id: kid, ...v })} on conflict (auction_id, comp_category_id) do update set base_state = excluded.base_state, base_normal = excluded.base_normal, mandatory_flag = excluded.mandatory_flag`;
-      // players still in the pool follow the new base credit
-      await sql`update cmp_auction_player set base_credit = case when state_flag = 'Y' then ${v.base_state}::numeric else ${v.base_normal}::numeric end where auction_id = ${id} and comp_category_id = ${kid} and status_code in ('POOL', 'UNSOLD')`;
+      const v = { base_normal: num(o[`bn_${kid}`]) ?? 200, base_state: num(o[`bs_${kid}`]) ?? 300, base_national: num(o[`bnat_${kid}`]) ?? 400, base_international: num(o[`bint_${kid}`]) ?? 500, mandatory_flag: o[`m_${kid}`] === 'Y' ? 'Y' : 'N' };
+      if ([v.base_normal, v.base_state, v.base_national, v.base_international].some((x) => x < 0)) throw new Error('Base credits must be 0 or more');
+      await sql`insert into cmp_auction_category ${sql({ auction_id: id, comp_category_id: kid, ...v })} on conflict (auction_id, comp_category_id) do update set base_normal = excluded.base_normal, base_state = excluded.base_state,
+        base_national = excluded.base_national, base_international = excluded.base_international, mandatory_flag = excluded.mandatory_flag`;
+      // players still in the pool follow the new base credit of their level
+      await sql`update cmp_auction_player set base_credit = case level_code when 'INTERNATIONAL' then ${v.base_international}::numeric when 'NATIONAL' then ${v.base_national}::numeric
+          when 'STATE' then ${v.base_state}::numeric else ${v.base_normal}::numeric end
+        where auction_id = ${id} and comp_category_id = ${kid} and status_code in ('POOL', 'UNSOLD')`;
     }
     return { msg: 'Categories and base credits saved.' };
   });
@@ -155,11 +159,11 @@ export async function savePool(id: string, fd: FormData) {
     for (const p of await sql`select * from cmp_auction_player where auction_id = ${id} and status_code in ('POOL', 'UNSOLD')`) {
       const pid = String(p.id);
       if (!(`order_${pid}` in o) && !(`base_${pid}` in o)) continue;
-      const state = o[`state_${pid}`] === 'Y' ? 'Y' : 'N';
+      const level = LEVELS.some(([x]) => x === o[`level_${pid}`]) ? o[`level_${pid}`]! : p.level_code;
       const k = cats.get(String(p.comp_category_id));
       let base = num(o[`base_${pid}`]);
-      if (state !== p.state_flag || base === null) base = Number(state === 'Y' ? k?.base_state : k?.base_normal);
-      await sql`update cmp_auction_player set state_flag = ${state}, base_credit = ${base}, order_no = ${num(o[`order_${pid}`]) ?? p.order_no} where id = ${pid}`;
+      if (level !== p.level_code || base === null) base = k ? baseFor(k, level) : Number(p.base_credit);
+      await sql`update cmp_auction_player set level_code = ${level}, state_flag = ${level === 'NONE' ? 'N' : 'Y'}, base_credit = ${base}, order_no = ${num(o[`order_${pid}`]) ?? p.order_no} where id = ${pid}`;
     }
     await sql`update cmp_auction set change_seq = change_seq + 1 where id = ${a.id}`;
     return { msg: 'Pool saved.' };
@@ -308,63 +312,40 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
     if (!admin && a.status_code !== 'DRAFT') throw new Error('The auction has started – ask the auctioneer to add players');
     const c = await loadCompetition(String(a.competition_id), u.enterpriseId);
     if (!c) throw new Error('Competition not found');
-    // picks: pick_<category> = p<person> (student) or g<guest> (a guest already entered in the category – admins)
-    const picks: { ccId: string; key: string }[] = [];
-    for (const [k, v] of fd.entries()) { const m = k.match(/^pick_(\d+)$/); if (m && typeof v === 'string' && /^[pg]\d+$/.test(v)) picks.push({ ccId: m[1], key: v }); }
+    // picks: p<person> (student) or g<guest> (a guest entered in the competition – admins); level and base category per player
+    const picks = [...new Set(fd.getAll('pick').map(String).filter((v) => /^[pg]\d+$/.test(v)))];
     if (!picks.length) throw new Error('Tick the players to send to the pool');
-    const twice = picks.find((p, i) => picks.findIndex((x) => x.key === p.key) !== i);
-    if (twice) throw new Error('A player is ticked in two categories – tick one category per player');
     const o = formObj(fd);
-    const cats = (await compCategories(c)).filter((k) => k.competition_type !== 'TEAM');
     const acs = new Map((await sql`select * from cmp_auction_category where auction_id = ${id}`).map((r) => [String(r.comp_category_id), r]));
-    const pool = new Map((await registrableStudents(u, c)).map((s) => [String(s.row.person_id), s]));
-    const describe = await ruleNamer(u.enterpriseId);
-    const st = registrationState(u, c);
-    let n = 0, fees = 0;
-    const regs: { pid: string; name: string; k: any }[] = [];
+    const mine = new Set((await registrableStudents(u, c)).map((s) => String(s.row.person_id)));
+    const el = await eligibilityOf(u.enterpriseId, String(c.id));
+    let n = 0;
     await sql.begin(async (tx) => {
       const [{ mx }] = await tx`select coalesce(max(order_no), 0)::int mx from cmp_auction_player where auction_id = ${id}`;
       let order = mx;
-      for (const { ccId, key } of picks) {
-        const k = cats.find((x) => String(x.id) === ccId && acs.has(String(x.id)));
-        if (!k) throw new Error('That category is not in the auction');
-        const ac = acs.get(String(k.id))!;
-        const state = o[`state_${ccId}_${key}`] === 'Y' ? 'Y' : 'N';
-        const row = { auction_id: id, comp_category_id: k.id, state_flag: state, base_credit: state === 'Y' ? ac.base_state : ac.base_normal, note: `Sent to the pool by ${u.displayName}` };
+      for (const key of picks) {
+        let fits: { k: any; e: { ok: boolean; why: string[] } }[], who: Record<string, string>, name: string;
         if (key.startsWith('g')) {
           if (!admin) throw new Error('Only admins send guest participants to the pool');
-          const gid = key.slice(1);
-          const [en] = await tx`select 1 from cmp_entry where comp_category_id = ${k.id} and guest_id = ${gid} and status_code <> 'WITHDRAWN'`;
-          if (!en) throw new Error('The guest is not entered in that category');
-          const r = await tx`insert into cmp_auction_player ${tx({ ...row, guest_id: gid, order_no: order + 1 })} on conflict do nothing returning id`;
-          if (r.length) { order++; n++; }
-          continue;
+          const [g] = await tx`select g.* from cmp_guest g where g.id = ${key.slice(1)} and g.enterprise_id = ${u.enterpriseId}`;
+          if (!g) throw new Error('Guest not found');
+          fits = el.guest(g); who = { guest_id: String(g.id) }; name = g.full_name;
+        } else {
+          const pid = key.slice(1);
+          if (!mine.has(pid)) throw new Error('You can register only your own students');
+          fits = el.student(pid); who = { person_id: pid }; name = (await tx`select trim(concat_ws(' ', first_name, last_name)) n from person_f where id = ${pid} order by effective_start_date desc limit 1`)[0]?.n ?? 'Student';
         }
-        const pid = key.slice(1);
-        const s = pool.get(pid);
-        if (!s) throw new Error('You can register only your own students');
-        const rules = (await tx`select field_code, operator, value from cmp_category_rule where category_id = ${k.category_id}`) as unknown as Rule[];
-        const e = eligible(rules, s.facts, describe);
-        if (!e.ok) throw new Error(`${s.row.full_name} cannot enter ${k.name}: ${e.why.join('; ')}`);
-        const [inPool] = await tx`select 1 from cmp_auction_player where auction_id = ${id} and person_id = ${pid}`;
-        if (inPool) continue;
-        const [entry] = await tx`select id from cmp_entry where comp_category_id = ${k.id} and person_id = ${pid} and status_code <> 'WITHDRAWN'`;
-        if (!entry) {
-          if (!st.open) throw new Error(`${s.row.full_name}: ${st.why}`);
-          const cs = await categoryOpen(k);
-          if (!cs.open || cs.fixtures) throw new Error(`${k.name}: ${cs.why}`);
-          await tx`delete from cmp_entry where comp_category_id = ${k.id} and person_id = ${pid} and status_code = 'WITHDRAWN'`;
-          const [en] = await tx`insert into cmp_entry (comp_category_id, person_id, registered_by) values (${k.id}, ${pid}, ${u.username}) returning id`;
-          if (await feeFor(tx, u, c, k, pid, String(en.id))) fees++;
-          regs.push({ pid, name: s.row.full_name, k });
-        }
-        await tx`insert into cmp_auction_player ${tx({ ...row, person_id: pid, order_no: ++order })}`;
-        n++;
+        const ok = fits.filter((f) => f.e.ok && acs.has(String(f.k.id))).map((f) => String(f.k.id));
+        if (!ok.length) throw new Error(`${name} does not fall under any auction category`);
+        const baseCat = ok.includes(String(o[`base_${key}`])) ? String(o[`base_${key}`]) : ok[0];
+        const level = LEVELS.some(([x]) => x === o[`level_${key}`]) ? o[`level_${key}`]! : 'NONE';
+        const r = await tx`insert into cmp_auction_player ${tx({ auction_id: id, ...who, comp_category_id: baseCat, eligible_categories: ok as any, level_code: level, state_flag: level === 'NONE' ? 'N' : 'Y',
+          base_credit: baseFor(acs.get(baseCat)!, level), order_no: order + 1, note: `Sent to the pool by ${u.displayName}` })} on conflict do nothing returning id`;
+        if (r.length) { order++; n++; }
       }
       await tx`update cmp_auction set change_seq = change_seq + 1 where id = ${id}`;
     });
-    for (const r of regs) await notifyRegistered(u, c, r.k, r.pid, r.name);
-    return { msg: `${n} player(s) added to the auction pool${regs.length ? ` (${regs.length} new competition registration(s))` : ''}${fees ? ` · competition fee added for ${fees}` : ''}.` };
+    return { msg: `${n} player(s) sent to the auction pool. After the auction, each team enters its players in the categories they can play.` };
   });
 }
 
@@ -386,5 +367,53 @@ export async function unregisterAuctionPlayer(id: string, playerId: string, fd: 
     await sql`delete from cmp_auction_player where id = ${playerId}`;
     await sql`update cmp_auction set change_seq = change_seq + 1 where id = ${id}`;
     return { msg: 'Taken out of the auction pool.' };
+  });
+}
+
+// ------------------------------------------------------------------ squad: the team enters its players in the categories they can play
+/** The players a team owns, entered (ticked) in any individual category they are eligible for; unticked entries are withdrawn. */
+export async function saveSquadEntries(id: string, teamId: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, `/auction-live/${id}/squad?team=${teamId}`), async () => {
+    const a = await loadAuction(id, u.enterpriseId);
+    if (!a) throw new Error('Auction not found');
+    const role = await auctionRole(u, id);
+    if (!role.auctioneer && !role.teams.includes(String(teamId))) throw new Error('Only the auctioneer or the owners of this team can do this');
+    const el = await eligibilityOf(u.enterpriseId, String(a.competition_id));
+    const owned = await sql`select p.*, g.full_name guest_name, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = p.person_id order by effective_start_date desc limit 1) person_name
+      from cmp_auction_player p left join cmp_guest g on g.id = p.guest_id where p.auction_id = ${id} and p.team_id = ${teamId} and p.status_code in ('SOLD', 'RETAINED')`;
+    const want = new Set(fd.getAll('entry').map(String));
+    let added = 0, removed = 0, fees = 0;
+    const kept: string[] = [];
+    await sql.begin(async (tx) => {
+      for (const p of owned) {
+        const key = p.person_id ? `p${p.person_id}` : `g${p.guest_id}`;
+        const name = p.person_name ?? p.guest_name;
+        const fits = p.person_id ? el.student(String(p.person_id)) : el.guest((await tx`select * from cmp_guest where id = ${p.guest_id}`)[0]);
+        for (const { k, e } of fits) {
+          const ticked = want.has(`${key}:${k.id}`);
+          const [cur] = await tx`select * from cmp_entry where comp_category_id = ${k.id} and status_code <> 'WITHDRAWN'
+            and ${p.person_id ? tx`person_id = ${p.person_id}` : tx`guest_id = ${p.guest_id}`}`;
+          if (ticked && !cur) {
+            if (!e.ok) throw new Error(`${name} cannot play ${k.name}: ${e.why.join('; ')}`);
+            const cs = await categoryOpen(k);
+            if (!cs.open || cs.fixtures) throw new Error(`${k.name}: ${cs.why}`);
+            await tx`delete from cmp_entry where comp_category_id = ${k.id} and status_code = 'WITHDRAWN' and ${p.person_id ? tx`person_id = ${p.person_id}` : tx`guest_id = ${p.guest_id}`}`;
+            const [en] = await tx`insert into cmp_entry ${tx({ comp_category_id: k.id, person_id: p.person_id, guest_id: p.guest_id, play_team_id: teamId, registered_by: u.username })} returning id`;
+            if (p.person_id && (await feeFor(tx, u, el.c, k, String(p.person_id), String(en.id)))) fees++;
+            added++;
+          } else if (ticked && cur && String(cur.play_team_id ?? '') !== String(teamId)) {
+            await tx`update cmp_entry set play_team_id = ${teamId} where id = ${cur.id}`;
+          } else if (!ticked && cur) {
+            const [used] = await tx`select 1 from cmp_bout where red_entry_id = ${cur.id} or blue_entry_id = ${cur.id} union all select 1 from cmp_skill_score where entry_id = ${cur.id} limit 1`;
+            if (used) { kept.push(`${name} – ${k.name}`); continue; }
+            if (cur.fee_demand_id) await cancelDemandIfUnpaid(tx as any, String(cur.fee_demand_id));
+            await tx`update cmp_entry set status_code = 'WITHDRAWN' where id = ${cur.id}`;
+            removed++;
+          }
+        }
+      }
+    });
+    return { msg: `Saved: ${added} entry(ies) added${removed ? `, ${removed} withdrawn` : ''}${fees ? ` · fee added for ${fees}` : ''}.${kept.length ? ` Kept (already played): ${kept.join(', ')}.` : ''}` };
   });
 }

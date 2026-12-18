@@ -2,6 +2,38 @@ import 'server-only';
 import { sql, type Tx } from './db';
 import type { SessionUser } from './auth';
 import { can } from './auth';
+import { loadCompetition, compCategories, eligible, ruleNamer } from './cmpCompetition';
+import { studentFacts, type Rule } from './tournament';
+import { guestEligible } from './cmpGuests';
+
+/** A player's level: the base credit of their category depends on it. */
+export const LEVELS: [string, string][] = [['NONE', 'Normal'], ['STATE', 'State player'], ['NATIONAL', 'National player'], ['INTERNATIONAL', 'International player']];
+export const levelLabel = (c: string | null | undefined) => LEVELS.find(([k]) => k === c)?.[1] ?? 'Normal';
+/** Base credit of a level in an auction category (a missing higher level falls back to the one below). */
+export function baseFor(ac: Record<string, any>, level: string) {
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const normal = n(ac.base_normal) ?? 0, state = n(ac.base_state) ?? normal, national = n(ac.base_national) ?? state, intl = n(ac.base_international) ?? national;
+  return level === 'INTERNATIONAL' ? intl : level === 'NATIONAL' ? national : level === 'STATE' ? state : normal;
+}
+
+/**
+ * The individual categories of the competition each student / guest is eligible for (the team that owns a
+ * player may enter them in any of these).
+ */
+export async function eligibilityOf(enterpriseId: string, competitionId: string) {
+  const c = await loadCompetition(competitionId, enterpriseId);
+  if (!c) throw new Error('Competition not found');
+  const cats = (await compCategories(c)).filter((k) => k.competition_type !== 'TEAM');
+  const rules = await sql`select r.field_code, r.operator, r.value, cc.id cc_id from cmp_category_rule r join cmp_comp_category cc on cc.category_id = r.category_id where cc.competition_id = ${competitionId}`;
+  const rulesOf = (k: any) => rules.filter((r) => String(r.cc_id) === String(k.id)) as unknown as Rule[];
+  const describe = await ruleNamer(enterpriseId);
+  const facts = new Map((await studentFacts(enterpriseId, c.start_date)).map((s) => [String(s.row.person_id), s]));
+  return {
+    c, cats,
+    student: (pid: string) => { const s = facts.get(String(pid)); return s ? cats.map((k) => ({ k, e: eligible(rulesOf(k), s.facts, describe) })) : []; },
+    guest: (g: Record<string, any>) => cats.map((k) => ({ k, e: guestEligible(rulesOf(k), g, c.start_date, describe) })),
+  };
+}
 
 /*
  * Player auction of a competition: team owners bid for the registered players.
@@ -77,6 +109,7 @@ const playerName = sql`coalesce(g.full_name, (select trim(concat_ws(' ', first_n
 
 export async function auctionPlayers(auctionId: string) {
   return sql`select p.*, ${playerName} name, k.name category_name, cc.category_id, t.name team_name,
+      (select string_agg(k2.name, ', ' order by k2.name) from cmp_comp_category c2 join cmp_category k2 on k2.id = c2.category_id where c2.id = any(p.eligible_categories)) eligible_names,
       coalesce(a.assignment_number, g.guest_number) number, sc.name school_name, p.guest_id is not null guest,
       (p.person_id is not null and exists (select 1 from person_photo ph where ph.person_id = p.person_id)) or coalesce(g.photo_data is not null, false) has_photo,
       (select max(amount) from cmp_auction_bid b where b.player_id = p.id and b.round_no = p.round_no and b.valid_flag = 'Y') top_bid
@@ -99,7 +132,8 @@ export async function teamBalances(auction: any) {
       (select coalesce(sum(points), 0) from cmp_fairplay f where f.auction_id = at.auction_id and f.team_id = at.team_id) marks,
       (select coalesce(json_agg(k.name order by k.name), '[]') from cmp_auction_category ac join cmp_comp_category cc on cc.id = ac.comp_category_id join cmp_category k on k.id = cc.category_id
         where ac.auction_id = at.auction_id and ac.mandatory_flag = 'Y'
-          and not exists (select 1 from cmp_auction_player p where p.auction_id = at.auction_id and p.team_id = at.team_id and p.status_code in ('SOLD', 'RETAINED') and p.comp_category_id = ac.comp_category_id)) missing
+          and not exists (select 1 from cmp_auction_player p where p.auction_id = at.auction_id and p.team_id = at.team_id and p.status_code in ('SOLD', 'RETAINED')
+            and (p.comp_category_id = ac.comp_category_id or ac.comp_category_id = any(p.eligible_categories)))) missing
     from cmp_auction_team at join cmp_team t on t.id = at.team_id where at.auction_id = ${auction.id} order by t.name`;
   return rows.map((r) => {
     const total = r.credit_override !== null && r.credit_override !== undefined ? Number(r.credit_override) : base;
@@ -124,16 +158,23 @@ async function mark(tx: Tx | typeof sql, auction: any, teamId: string, points: n
   await tx`insert into cmp_fairplay ${tx({ competition_id: auction.competition_id, team_id: teamId, points, reason, source_code: source, auction_id: auction.id, player_id: playerId, created_by: by })}`;
 }
 
-/** Fill the pool from the registered entrants (students and guests) of the auction categories; base credit from the category. */
+/** Fill the pool from the registered entrants (students and guests) of the auction categories – one row per player. */
 export async function fillPool(auction: any, by: string) {
   const cats = await sql`select * from cmp_auction_category where auction_id = ${auction.id}`;
+  const ccIds = cats.map((k) => String(k.comp_category_id));
   let added = 0;
-  for (const k of cats) {
-    const ents = await sql`select e.person_id, e.guest_id from cmp_entry e where e.comp_category_id = ${k.comp_category_id} and e.status_code <> 'WITHDRAWN' and (e.person_id is not null or e.guest_id is not null) order by e.registered_at, e.id`;
+  if (ccIds.length) {
+    const ents = await sql`select e.person_id, e.guest_id, array_agg(distinct e.comp_category_id) ccs, min(e.registered_at) at from cmp_entry e
+      where e.comp_category_id in ${sql(ccIds)} and e.status_code <> 'WITHDRAWN' and (e.person_id is not null or e.guest_id is not null)
+      group by e.person_id, e.guest_id order by at`;
     for (const e of ents) {
-      const r = await sql`insert into cmp_auction_player ${sql({ auction_id: auction.id, person_id: e.person_id, guest_id: e.guest_id, comp_category_id: k.comp_category_id, base_credit: k.base_normal })}
+      const ccs = (e.ccs as (string | number)[]).map(String);
+      const k = cats.find((x) => String(x.comp_category_id) === ccs[0])!;
+      const r = await sql`insert into cmp_auction_player ${sql({ auction_id: auction.id, person_id: e.person_id, guest_id: e.guest_id, comp_category_id: k.comp_category_id, base_credit: baseFor(k, 'NONE'), eligible_categories: ccs as any })}
         on conflict do nothing returning id`;
       added += r.length;
+      if (!r.length) await sql`update cmp_auction_player set eligible_categories = (select array_agg(distinct x) from unnest(eligible_categories || ${ccs}::bigint[]) x)
+        where auction_id = ${auction.id} and ((${e.person_id}::bigint is not null and person_id = ${e.person_id}) or (${e.guest_id}::bigint is not null and guest_id = ${e.guest_id}))`;
     }
   }
   // order: category by category (or random); keeps the order already given
@@ -251,7 +292,7 @@ export async function liveState(u: SessionUser, auctionId: string) {
   return {
     seq: Number(a.change_seq), status: a.status_code, name: a.name, competition: a.competition_name, round: a.round_no, auctioneer: role.auctioneer, myTeams: role.teams,
     increment: a.cfg.min_increment, overbid: a.cfg.overbid.mode, bidByOwners: a.cfg.bid_by_owners,
-    player: cur ? { id: String(cur.id), name: cur.name, number: cur.number, category: cur.category_name, base: Number(cur.base_credit), state: cur.state_flag === 'Y', school: cur.school_name, round: cur.round_no,
+    player: cur ? { id: String(cur.id), name: cur.name, number: cur.number, category: cur.eligible_names || cur.category_name, base: Number(cur.base_credit), state: cur.level_code !== 'NONE', level: levelLabel(cur.level_code), school: cur.school_name, round: cur.round_no,
       photo: cur.has_photo ? `/api/auction/${auctionId}/photo/${cur.id}` : null } : null,
     top: top ? { team: top.team, teamId: String(top.team_id), amount: Number(top.amount) } : null,
     nextMin: cur ? (top ? Number(top.amount) + a.cfg.min_increment : Number(cur.base_credit)) : null,
