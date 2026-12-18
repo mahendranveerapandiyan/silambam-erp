@@ -15,6 +15,7 @@ import { examReport, availableFields } from '@/lib/examReport';
 import { deleteExam } from '../setupActions';
 import { examGrades, examSubjects, evaluatorGrades } from '@/lib/examSetup';
 import { canManageExam } from '@/lib/examAccess';
+import { LoadTab } from './LoadTab';
 import { staffHoliday } from '@/lib/calendar';
 import { printsAll } from '@/lib/marksheets';
 import { MarksheetsTab } from './MarksheetsTab';
@@ -66,7 +67,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
   ].filter(Boolean);
   const canAssign = manage || can(u, 'CD_EXAM_CANDIDATE_PRV', 'WRITE');
   const canMs = printsAll(u) || can(u, 'CD_MARKSHEET_PRV');
-  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ...(canMs ? [['marksheets', 'Marksheets'] as [string, string]] : []), ['visibility', 'Visibility'], ['subjects', `Subjects (${subjects.length})`]];
+  const tabs: [string, string][] = [['candidates', `Candidates (${cands.length})`], ...(canAssign ? [['eligible', 'Assign Students'] as [string, string]] : []), ['results', 'Marks & Results'], ['report', 'Report'], ...(canMs ? [['marksheets', 'Marksheets'] as [string, string]] : []), ['visibility', 'Visibility'], ['subjects', `Subjects (${subjects.length})`], ...(manage ? [['load', 'Load Results (Excel)'] as [string, string]] : [])];
 
   return (
     <div className="max-w-7xl">
@@ -88,6 +89,7 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
       {tab === 'marksheets' && canMs && <MarksheetsTab u={u} exam={exam} back={back} />}
       {tab === 'visibility' && <VisibilityTab exam={exam} back={back} manage={manage} />}
       {tab === 'subjects' && <Subjects />}
+      {tab === 'load' && manage && <LoadTab exam={exam} job={typeof sp.job === 'string' ? sp.job : null} />}
       {manage && exam.status_code !== 'PUBLISHED' && !cands.some((c) => c.published_flag === 'Y') && (
         <form action={deleteExam.bind(null, id)} className="mt-6"><Back to={back} />
           <ConfirmButton className="btn btn-danger btn-sm" message={`Delete the exam ${exam.name}${cands.length ? ` with its ${cands.length} assigned student(s) and their marks? Unpaid exam fees are cancelled` : ''}? This cannot be undone.`}>Delete exam</ConfirmButton>
