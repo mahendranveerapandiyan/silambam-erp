@@ -23,12 +23,12 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const sp = d.cfg.sparring;
   const ents = new Map((await entriesOf(String(d.k.id))).map((e) => [String(e.id), e]));
   const seq = carriesSkill(d.process, d.cfg);
-  const extra = new Map((await sql`select e.id, e.person_id, e.team_id, e.guest_id, t.name team_name, t.logo_data is not null has_logo,
+  const extra = new Map((await sql`select e.id, e.person_id, coalesce(e.team_id, e.play_team_id) team_id, e.guest_id, t.name team_name, t.logo_data is not null has_logo,
       (select g.photo_data is not null from cmp_guest g where g.id = e.guest_id) guest_photo,
       (select sc.name from cmp_guest g join cmp_school sc on sc.id = g.school_id where g.id = e.guest_id) guest_school,
       exists (select 1 from person_photo ph where ph.person_id = e.person_id) has_photo,
       (select count(*) from cmp_bout x where x.comp_category_id = e.comp_category_id and x.status_code = 'DONE' and x.bye_flag = 'N' and x.winner_entry_id = e.id and x.id <> ${bid})::int wins
-    from cmp_entry e left join cmp_team t on t.id = e.team_id where e.id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
+    from cmp_entry e left join cmp_team t on t.id = coalesce(e.team_id, e.play_team_id) where e.id in ${sql([b.red_entry_id, b.blue_entry_id])}`).map((r) => [String(r.id), r]));
   const side = (key: 'RED' | 'BLUE', eid: unknown, color: { name: string; hex: string }) => {
     const e = ents.get(String(eid));
     const x = extra.get(String(eid));

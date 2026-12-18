@@ -860,5 +860,23 @@
   "defaults": {},
   "module": "Competitions",
   "seq": 504
+ },
+ {
+  "code": "CD_AUCTION_PRV",
+  "name": "Auctions – set up and run player auctions (auctioneer)",
+  "defaults": {},
+  "module": "Competitions",
+  "seq": 505
+ },
+ {
+  "code": "CD_AUCTION_BID_PRV",
+  "name": "Auctions – see the auctions where I am a team owner / co-owner and bid",
+  "defaults": {
+   "INCHARGE": "R",
+   "ACCOUNTANT": "R",
+   "STAFF": "R"
+  },
+  "module": "Competitions",
+  "seq": 506
  }
 ]
