@@ -13,7 +13,8 @@ import { SelectAll } from '../SelectAll';
 
 export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: PersonKind; asOf: string; sp: Record<string, any> }) {
   const ctl = await enterpriseControls(u);
-  const f = { q: s(sp.q), bu: s(sp.bu), branch: s(sp.branch), cls: s(sp.cls), grade: s(sp.grade), status: s(sp.status) };
+  const f = { q: s(sp.q), bu: s(sp.bu), branch: s(sp.branch), cls: s(sp.cls), grade: s(sp.grade), status: s(sp.status),
+    since_from: /^\d{4}-\d{2}-\d{2}$/.test(s(sp.since_from) ?? '') ? s(sp.since_from) : null, since_to: /^\d{4}-\d{2}-\d{2}$/.test(s(sp.since_to) ?? '') ? s(sp.since_to) : null };
   const page = Math.max(1, Number(s(sp.page)) || 1);
   const rows = await peopleList(u, kind, asOf, f, page);
   const total = Number(rows[0]?.total_count ?? 0);
@@ -42,6 +43,9 @@ export async function PeopleList({ u, kind, asOf, sp }: { u: SessionUser; kind: 
           <select name="status" defaultValue={f.status ?? 'ACTIVE'} className="input">
             <option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="INACTIVE">Inactive</option><option value="ALL">All statuses</option>
           </select>
+          <label className="flex items-center gap-2 text-sm lg:col-span-2" data-since-from><span className="whitespace-nowrap text-slate-500">{stu ? 'Admitted' : 'Hired'} since</span><input type="date" name="since_from" defaultValue={f.since_from ?? ''} className="input" /></label>
+          <label className="flex items-center gap-2 text-sm lg:col-span-2" data-since-to><span className="whitespace-nowrap text-slate-500">up to</span><input type="date" name="since_to" defaultValue={f.since_to ?? ''} className="input" /></label>
+          {(f.since_from || f.since_to) && <a className="btn self-center lg:col-span-1" href={`?${new URLSearchParams(Object.entries(f).filter(([k, v]) => v && !k.startsWith('since')) as [string, string][])}`}>Clear dates</a>}
           <AutoSubmit />
         </form>
         <form action={`${base}/mass`} method="get" className="overflow-x-auto" data-people-list>

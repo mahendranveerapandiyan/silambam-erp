@@ -23,7 +23,7 @@ export async function peopleList(
   u: SessionUser,
   kind: PersonKind,
   asOf: string,
-  f: { q?: string | null; bu?: string | null; branch?: string | null; cls?: string | null; grade?: string | null; status?: string | null },
+  f: { q?: string | null; bu?: string | null; branch?: string | null; cls?: string | null; grade?: string | null; status?: string | null; since_from?: string | null; since_to?: string | null },
   page = 1,
   pageSize = 100,
 ) {
@@ -56,6 +56,8 @@ export async function peopleList(
       ${f.branch ? sql`and af.branch_id = ${f.branch}` : sql``}
       ${f.cls ? sql`and af.class_id = ${f.cls}` : sql``}
       ${f.grade ? sql`and af.student_grade_id = ${f.grade}` : sql``}
+      ${f.since_from ? sql`and a.original_start_date >= ${f.since_from}` : sql``}
+      ${f.since_to ? sql`and a.original_start_date <= ${f.since_to}` : sql``}
       ${like ? sql`and (a.assignment_number ilike ${like} or p.person_number ilike ${like} or ${fullName()} ilike ${like} or pf.phone ilike ${like}
         or exists (select 1 from person_identifier pi where pi.person_id = p.id and pi.id_number_norm like ${'%' + (f.q ?? '').replace(/[\s-]/g, '').toUpperCase() + '%'}))` : sql``}
     order by full_name
