@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDate } from '@/lib/util';
+import { guestFacts } from '@/lib/cmpGuests';
 import { loadAuction, auctionPlayers, eligibilityOf, LEVELS, levelLabel } from '@/lib/auction';
 import { loadCompetition, compCategories, registrableStudents, eligible, ruleNamer, managesAll } from '@/lib/cmpCompetition';
 import type { Rule } from '@/lib/tournament';
@@ -12,7 +13,7 @@ import { registerAuctionPlayers, unregisterAuctionPlayer } from '../../actions';
 
 /** Auction › Register players: masters register their own students, admins / auctioneers anyone, into the auction pool. */
 export default async function RegisterPlayers({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
-  const u = await requirePriv(['CD_AUCTION_PRV', 'CD_COMPETITION_ENTRY_PRV', 'CD_COMPETITION_PRV']);
+  const u = await requirePriv(['CD_AUCTION_PRV', 'CD_COMPETITION_ENTRY_PRV', 'CD_COMPETITION_PRV', 'CD_COMPETITION_GUEST_PRV']);
   const { id } = await params;
   const sp = await searchParams;
   const a = await loadAuction(id, u.enterpriseId);
@@ -20,7 +21,8 @@ export default async function RegisterPlayers({ params, searchParams }: { params
   const c = await loadCompetition(String(a.competition_id), u.enterpriseId);
   if (!c) notFound();
   const admin = can(u, 'CD_AUCTION_PRV', 'WRITE') || can(u, 'CD_COMPETITION_PRV', 'WRITE');
-  const canReg = admin || can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE');
+  const guestsOk = admin || can(u, 'CD_COMPETITION_GUEST_PRV', 'WRITE');
+  const canReg = admin || guestsOk || can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE');
   const open = a.status_code !== 'CLOSED' && (admin || a.status_code === 'DRAFT');
   const acs = await sql`select * from cmp_auction_category where auction_id = ${id}`;
   const cats = (await compCategories(c)).filter((k) => acs.some((x) => String(x.comp_category_id) === String(k.id)));
@@ -38,11 +40,12 @@ export default async function RegisterPlayers({ params, searchParams }: { params
   const ready = rows.filter((r) => r.ok.length), notOk = rows.filter((r) => !r.ok.length);
   const inPoolGuests = new Set(players.filter((p) => p.guest_id).map((p) => String(p.guest_id)));
   const el = await eligibilityOf(u.enterpriseId, String(c.id));
-  const guestRows = admin ? (await sql`select distinct g.* , sc.name school from cmp_entry e join cmp_guest g on g.id = e.guest_id left join cmp_school sc on sc.id = g.school_id
-    join cmp_comp_category cc on cc.id = e.comp_category_id where cc.competition_id = ${c.id} and e.status_code <> 'WITHDRAWN' order by g.full_name`).filter((g) => !inPoolGuests.has(String(g.id)))
-    .map((g) => ({ g, ok: el.guest(g).filter((f) => f.e.ok && cats.some((k) => String(k.id) === String(f.k.id))).map((f) => f.k) })).filter((x) => x.ok.length) : [];
+  // guest participants (other schools): every active guest who falls under an auction category – no competition entry needed
+  const guestRows = guestsOk ? (await sql`select g.*, sc.name school from cmp_guest g left join cmp_school sc on sc.id = g.school_id
+    where g.enterprise_id = ${u.enterpriseId} and g.active_flag = 'Y' order by g.full_name`).filter((g) => !inPoolGuests.has(String(g.id)) && (!q || `${g.full_name} ${g.guest_number} ${g.school ?? ''}`.toLowerCase().includes(q)))
+    .map((g) => ({ g, age: guestFacts(g, c.start_date).AGE, ok: el.guest(g).filter((f) => f.e.ok && cats.some((k) => String(k.id) === String(f.k.id))).map((f) => f.k) })).filter((x) => x.ok.length) : [];
   const fmtBase = (k: any) => { const ac = acs.find((x) => String(x.comp_category_id) === String(k.id)); return ac ? `normal ${Number(ac.base_normal)} · state ${Number(ac.base_state)} · national ${Number(ac.base_national ?? ac.base_state)} · international ${Number(ac.base_international ?? ac.base_national ?? ac.base_state)}` : ''; };
-  const myPool = players.filter((p) => admin || mineIds.has(String(p.person_id ?? '')));
+  const myPool = players.filter((p) => admin || mineIds.has(String(p.person_id ?? '')) || (guestsOk && p.guest_id));
   const back = `/auctions/${id}/register${q ? `?q=${encodeURIComponent(q)}` : ''}`;
   // each player once, listed under the first auction category they fall under
   const groups = cats.map((k) => ({ k, students: ready.filter((r) => String(r.ok[0].id) === String(k.id)), guests: guestRows.filter((x) => String(x.ok[0].id) === String(k.id)) }));
@@ -70,7 +73,7 @@ export default async function RegisterPlayers({ params, searchParams }: { params
                 <Badge color="gray">{players.filter((p) => String(p.comp_category_id) === String(k.id)).length} in the pool</Badge><span className="muted text-xs">base credit: {fmtBase(k)}</span></div>
               {list.length || gs.length ? <table className="tbl text-sm"><thead><tr><th className="w-8"><CheckAll name="pick" /></th><th>Player</th><th>Gender / age</th><th>Can play</th><th>Base credit from</th><th>Level</th></tr></thead>
                 <tbody>{list.map(({ x, ok }) => row(`p${x.row.person_id}`, x.row.full_name, x.row.assignment_number, ok, [x.facts.GENDER, x.facts.AGE !== null && x.facts.AGE !== undefined ? `${x.facts.AGE} yrs` : null].filter(Boolean).join(' · ')))}
-                  {gs.map(({ g, ok }) => row(`g${g.id}`, g.full_name, `${g.guest_number} · Guest – ${g.school ?? ''}`, ok, g.gender_code ?? ''))}</tbody></table>
+                  {gs.map(({ g, ok, age }) => row(`g${g.id}`, g.full_name, `${g.guest_number} · Guest – ${g.school ?? 'other school'}`, ok, [g.gender_code, age !== null && age !== undefined ? `${age} yrs` : null].filter(Boolean).join(' · ')))}</tbody></table>
                 : <Empty>Nobody left to send.</Empty>}
             </div>))}
           {ready.length + guestRows.length > 0 && <div className="sticky bottom-0 flex items-center gap-3 rounded-lg border bg-white p-3 shadow"><button className="btn btn-primary" data-send>Send ticked players to the pool</button></div>}

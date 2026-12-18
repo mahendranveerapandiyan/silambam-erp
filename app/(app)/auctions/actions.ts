@@ -305,7 +305,7 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
   const u = await requireUser();
   await act(backOf(fd, `/auctions/${id}/register`), async () => {
     const admin = can(u, AUC, 'WRITE') || can(u, 'CD_COMPETITION_PRV', 'WRITE');
-    if (!admin && !can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE')) throw new Error('You cannot register players');
+    if (!admin && !can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE') && !can(u, 'CD_COMPETITION_GUEST_PRV', 'WRITE')) throw new Error('You cannot register players');
     const a = await loadAuction(id, u.enterpriseId);
     if (!a) throw new Error('Auction not found');
     if (a.status_code === 'CLOSED') throw new Error('The auction is closed');
@@ -317,7 +317,7 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
     if (!picks.length) throw new Error('Tick the players to send to the pool');
     const o = formObj(fd);
     const acs = new Map((await sql`select * from cmp_auction_category where auction_id = ${id}`).map((r) => [String(r.comp_category_id), r]));
-    const mine = new Set((await registrableStudents(u, c)).map((s) => String(s.row.person_id)));
+    const mine = new Set(admin || can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE') ? (await registrableStudents(u, c)).map((s) => String(s.row.person_id)) : []);
     const el = await eligibilityOf(u.enterpriseId, String(c.id));
     let n = 0;
     await sql.begin(async (tx) => {
@@ -326,7 +326,7 @@ export async function registerAuctionPlayers(id: string, fd: FormData) {
       for (const key of picks) {
         let fits: { k: any; e: { ok: boolean; why: string[] } }[], who: Record<string, string>, name: string;
         if (key.startsWith('g')) {
-          if (!admin) throw new Error('Only admins send guest participants to the pool');
+          if (!admin && !can(u, 'CD_COMPETITION_GUEST_PRV', 'WRITE')) throw new Error('You cannot send guest participants to the pool');
           const [g] = await tx`select g.* from cmp_guest g where g.id = ${key.slice(1)} and g.enterprise_id = ${u.enterpriseId}`;
           if (!g) throw new Error('Guest not found');
           fits = el.guest(g); who = { guest_id: String(g.id) }; name = g.full_name;
@@ -400,7 +400,9 @@ export async function saveSquadEntries(id: string, teamId: string, fd: FormData)
             const cs = await categoryOpen(k);
             if (!cs.open || cs.fixtures) throw new Error(`${k.name}: ${cs.why}`);
             await tx`delete from cmp_entry where comp_category_id = ${k.id} and status_code = 'WITHDRAWN' and ${p.person_id ? tx`person_id = ${p.person_id}` : tx`guest_id = ${p.guest_id}`}`;
-            const [en] = await tx`insert into cmp_entry ${tx({ comp_category_id: k.id, person_id: p.person_id, guest_id: p.guest_id, play_team_id: teamId, registered_by: u.username })} returning id`;
+            // a guest's fee is payable by their school (Guest Fees); a student's goes on their fee page
+            const [en] = await tx`insert into cmp_entry ${tx({ comp_category_id: k.id, person_id: p.person_id, guest_id: p.guest_id, play_team_id: teamId, registered_by: u.username,
+              fee_amount: p.guest_id && k.fee ? Number(k.fee) : null })} returning id`;
             if (p.person_id && (await feeFor(tx, u, el.c, k, String(p.person_id), String(en.id)))) fees++;
             added++;
           } else if (ticked && cur && String(cur.play_team_id ?? '') !== String(teamId)) {
