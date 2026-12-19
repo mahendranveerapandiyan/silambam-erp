@@ -133,6 +133,7 @@ export async function saveTournamentType(id: string | null, fd: FormData) {
     const format = ['KNOCKOUT', 'POINTS', 'COMBINED'].includes(o.format ?? '') ? o.format! : null;
     if (!format) throw new Error('Choose knockout, points table or combined');
     const pts = { points_win: Number(o.points_win ?? 3), points_draw: Number(o.points_draw ?? 1), points_loss: Number(o.points_loss ?? 0) };
+    const third = o.third_place === 'Y' ? 'Y' : 'N';
     if (Object.values(pts).some((x) => !Number.isFinite(x))) throw new Error('Points must be numbers');
     const stages: { name: string; format: string; groups: number | null; advance: number | null }[] = [];
     for (let i = 1; i <= 10; i++) {
@@ -150,13 +151,13 @@ export async function saveTournamentType(id: string | null, fd: FormData) {
     await sql.begin(async (tx) => {
       let tid = id;
       if (id) {
-        const [t] = await tx`update cmp_tournament_type set ${tx({ name: o.name, format, description: o.description, ...pts, active_flag: yn(o.active_flag), last_updated_by: u.username, last_update_date: new Date() })}
+        const [t] = await tx`update cmp_tournament_type set ${tx({ name: o.name, format, description: o.description, ...pts, third_place_flag: third, active_flag: yn(o.active_flag), last_updated_by: u.username, last_update_date: new Date() })}
           where id = ${id} and enterprise_id = ${u.enterpriseId} returning id`;
         if (!t) throw new Error('Tournament type not found');
       } else {
         const [dup] = await tx`select 1 from cmp_tournament_type where enterprise_id = ${u.enterpriseId} and code = ${code}`;
         if (dup) throw new Error(`Code ${code} is already used`);
-        tid = String((await tx`insert into cmp_tournament_type ${tx({ enterprise_id: u.enterpriseId, code, name: o.name, format, description: o.description, ...pts, created_by: u.username, last_updated_by: u.username })} returning id`)[0].id);
+        tid = String((await tx`insert into cmp_tournament_type ${tx({ enterprise_id: u.enterpriseId, code, name: o.name, format, description: o.description, ...pts, third_place_flag: third, created_by: u.username, last_updated_by: u.username })} returning id`)[0].id);
       }
       await tx`delete from cmp_tournament_stage where type_id = ${tid}`;
       for (const [i, s] of stages.entries()) await tx`insert into cmp_tournament_stage (type_id, stage_no, name, format, groups_count, advance_count) values (${tid}, ${i + 1}, ${s.name}, ${s.format}, ${s.groups}, ${s.advance})`;

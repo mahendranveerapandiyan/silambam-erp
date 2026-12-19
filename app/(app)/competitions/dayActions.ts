@@ -53,7 +53,7 @@ export async function nextRound(ccId: string, fd: FormData) {
   await act(backOf(fd, '/competitions'), async () => {
     const d = await load(u, ccId);
     const m = await makeRound(d, Number(d.k.current_stage), formObj(fd).bye_entry);
-    return { to: dayUrl(d), msg: `Round ${m.round} made – ${m.bouts} bout(s)${m.bye ? ' and a bye' : ''}.` };
+    return { to: dayUrl(d), msg: `Round ${m.round} made – ${m.bouts} bout(s)${m.bye ? ' and a bye' : ''}${m.third ? ' (the final and the 3rd place match)' : ''}.` };
   });
 }
 

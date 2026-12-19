@@ -121,7 +121,7 @@ export async function nextRoundEntrants(d: Day, stageNo: number) {
   const last = Math.max(...bouts.map((b) => b.round_no));
   const cur = bouts.filter((b) => b.round_no === last);
   if (cur.some((b) => b.status_code !== 'DONE')) return { round: last, ids: [] as string[], pending: cur.filter((b) => b.status_code !== 'DONE').length };
-  return { round: last + 1, ids: cur.map((b) => String(b.winner_entry_id)).filter((x) => x !== 'null') };
+  return { round: last + 1, ids: cur.filter((b) => b.third_place_flag !== 'Y').map((b) => String(b.winner_entry_id)).filter((x) => x !== 'null') };
 }
 
 /** How many should be left when this stage ends (1 in the last stage). */
@@ -150,14 +150,26 @@ export async function makeRound(d: Day, stageNo: number, manualBye?: string | nu
     } else bye = proposeBye(entrants, byesSoFar, hadBye);
   }
   const pairs = pairRound(entrants, bye);
+  // the final of the last stage: the two losing semi-finalists play for 3rd place (when the tournament type wants it)
+  let third: { red: string; blue: string } | null = null;
+  const lastStage = stageNo === Math.max(...d.stages.map((x) => x.stage_no));
+  if (lastStage && nx.ids.length === 2 && d.type?.third_place_flag !== 'N') {
+    const semis = all.filter((b) => b.stage_no === stageNo && b.round_no === nx.round - 1 && b.bye_flag !== 'Y' && b.third_place_flag !== 'Y');
+    if (semis.length === 2) {
+      const losers = semis.map((b) => String(String(b.winner_entry_id) === String(b.red_entry_id) ? b.blue_entry_id : b.red_entry_id));
+      if (losers.every((x) => x && x !== 'null')) third = { red: losers[0], blue: losers[1] };
+    }
+  }
   await sql.begin(async (tx) => {
+    if (third) await tx`insert into cmp_bout (comp_category_id, stage_no, round_no, bout_no, red_entry_id, blue_entry_id, arena_id, third_place_flag)
+      values (${ccId}, ${stageNo}, ${nx.round}, ${pairs.length + 1}, ${third.red}, ${third.blue}, ${d.k.arena_id}, 'Y')`;
     for (const [i, p] of pairs.entries()) {
       if (!p.blue) await tx`insert into cmp_bout (comp_category_id, stage_no, round_no, bout_no, red_entry_id, bye_flag, status_code, winner_entry_id, arena_id)
         values (${ccId}, ${stageNo}, ${nx.round}, ${i + 1}, ${p.red.id}, 'Y', 'DONE', ${p.red.id}, ${d.k.arena_id})`;
       else await tx`insert into cmp_bout (comp_category_id, stage_no, round_no, bout_no, red_entry_id, blue_entry_id, arena_id) values (${ccId}, ${stageNo}, ${nx.round}, ${i + 1}, ${p.red.id}, ${p.blue.id}, ${d.k.arena_id})`;
     }
   });
-  return { round: nx.round, bouts: pairs.filter((p) => p.blue).length, bye };
+  return { round: nx.round, bouts: pairs.filter((p) => p.blue).length + (third ? 1 : 0), bye, third: !!third };
 }
 
 /** Points table of a group: played, won, drawn, lost, points, score for / against. */
@@ -213,7 +225,7 @@ export async function closeStage(d: Day) {
   return { next: null, qualifiers: 0 };
 }
 
-/** Positions: knockout – champion, runner-up and the losing semi-finalists (joint 3rd); points – the table; skills – by skill score. */
+/** Positions: knockout – champion, runner-up, 3rd / 4th from the 3rd place match (else the losing semi-finalists share 3rd); points – the table; skills – by skill score. */
 export async function finishCategory(d: Day) {
   const ccId = String(d.k.id);
   const pos = new Map<string, number>();
@@ -224,8 +236,12 @@ export async function finishCategory(d: Day) {
     (await standings(d, stageNo)).forEach((r, i) => pos.set(r.entry_id, i + 1));
   } else if (bouts.length) {
     const lastRound = Math.max(...bouts.map((b) => b.round_no));
-    const final = bouts.filter((b) => b.round_no === lastRound);
+    const final = bouts.filter((b) => b.round_no === lastRound && b.third_place_flag !== 'Y');
     for (const f of final) { pos.set(String(f.winner_entry_id), 1); pos.set(String(String(f.winner_entry_id) === String(f.red_entry_id) ? f.blue_entry_id : f.red_entry_id), 2); }
+    // 3rd place match: its winner 3rd, the loser 4th
+    for (const t of bouts.filter((b) => b.round_no === lastRound && b.third_place_flag === 'Y' && b.winner_entry_id)) {
+      pos.set(String(t.winner_entry_id), 3); pos.set(String(String(t.winner_entry_id) === String(t.red_entry_id) ? t.blue_entry_id : t.red_entry_id), 4);
+    }
     for (const b of bouts.filter((x) => x.round_no === lastRound - 1)) { const loser = String(b.winner_entry_id) === String(b.red_entry_id) ? b.blue_entry_id : b.red_entry_id; if (loser && !pos.has(String(loser))) pos.set(String(loser), 3); }
   }
   // skill-only entrants (skill process, or option based – skills chosen) ranked by their skill score

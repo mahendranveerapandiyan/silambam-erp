@@ -27,7 +27,7 @@ export default async function TournamentTypes({ searchParams }: { searchParams: 
         {types.map((t) => (
           <div key={t.id} className={`card ${edit?.id === t.id ? 'ring-2 ring-sky-300' : ''}`} data-type={t.code}>
             <div className="mb-1 flex items-center justify-between"><span className="font-semibold">{t.name}</span>{t.seeded_flag === 'Y' && <Badge color="blue">Standard</Badge>}</div>
-            <div className="mb-2 text-xs text-slate-500">{FORMATS.find(([k]) => k === t.format)?.[1]} · win {Number(t.points_win)} / draw {Number(t.points_draw)} / loss {Number(t.points_loss)} pts</div>
+            <div className="mb-2 text-xs text-slate-500">{FORMATS.find(([k]) => k === t.format)?.[1]} · win {Number(t.points_win)} / draw {Number(t.points_draw)} / loss {Number(t.points_loss)} pts · {t.third_place_flag === 'N' ? 'joint 3rd place' : '3rd place match'}</div>
             <ol className="mb-2 list-decimal space-y-0.5 pl-5 text-sm">{stages.filter((x) => String(x.type_id) === String(t.id)).map((x) => (
               <li key={x.id}>{x.name} <span className="text-xs text-slate-500">({x.format === 'POINTS' ? `points${x.groups_count ? `, ${x.groups_count} group(s)` : ''}` : 'knockout'}{x.advance_count ? ` · ${x.advance_count} go through` : ''})</span></li>))}</ol>
             <Link className="link text-sm" href={`/competitions/setup/tournament-types?edit=${t.id}`}>Edit</Link>
@@ -47,6 +47,7 @@ export default async function TournamentTypes({ searchParams }: { searchParams: 
           <Field label="Points for a draw"><input name="points_draw" type="number" step="0.5" defaultValue={edit ? Number(edit.points_draw) : 1} className="input" /></Field>
           <Field label="Points for a loss"><input name="points_loss" type="number" step="0.5" defaultValue={edit ? Number(edit.points_loss) : 0} className="input" /></Field>
         </div>
+        <label className="flex items-center gap-2 text-sm sm:col-span-4" data-show-for-format="KNOCKOUT,COMBINED"><input type="checkbox" name="third_place" value="Y" defaultChecked={edit ? edit.third_place_flag !== 'N' : true} /> 3rd place match – the two losing semi-finalists play for 3rd place (untick: both share 3rd place)</label>
         <div className="sm:col-span-4" data-show-for-format="COMBINED,POINTS,KNOCKOUT">
           <div className="label mb-1">Levels <span className="font-normal text-slate-500">(in order; leave a name empty to drop the level)</span></div>
           <table className="tbl"><thead><tr><th className="w-12">Level</th><th>Name</th><th>Played as</th><th>Groups (points)</th><th>How many go through</th></tr></thead>

@@ -62,7 +62,7 @@ export default async function Bout({ params, searchParams }: { params: Promise<{
   const back = `/competitions/${id}/bout/${bid}`;
   return (
     <div className="max-w-6xl">
-      <PageHeader title={`${d.k.name} – bout #${b.bout_no}`} subtitle={<>{d.stages.find((s) => s.stage_no === b.stage_no)?.name} · round {b.round_no}{b.group_no ? ` · group ${String.fromCharCode(64 + Number(b.group_no))}` : ''} · {d.k.arena_name ?? ''}</>}
+      <PageHeader title={`${d.k.name} – ${b.third_place_flag === 'Y' ? '3rd place match' : `bout #${b.bout_no}`}`} subtitle={<>{d.stages.find((s) => s.stage_no === b.stage_no)?.name} · round {b.round_no}{b.group_no ? ` · group ${String.fromCharCode(64 + Number(b.group_no))}` : ''} · {d.k.arena_name ?? ''}</>}
         actions={<Link href={`/competitions/${id}/day/${d.k.id}`} className="btn">Back to fixtures</Link>} />
       <Flash sp={await searchParams} />
       <div className="mb-3"><Timer presets={sp.rounds.map((r) => ({ label: r.name, sec: r.time_sec }))} rest={sp.rest_sec} extra={sp.extra_time_sec} /></div>

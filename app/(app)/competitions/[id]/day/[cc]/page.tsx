@@ -104,11 +104,14 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
                 {s.format === 'POINTS' ? (
                   <PointsStage d={d} stageNo={s.stage_no} sb={sb} name={name} BoutRow={BoutRow} />
                 ) : [...new Set(sb.map((b) => b.round_no))].map((r) => {
-                  const rb = sb.filter((b) => b.round_no === r);
+                  const rbAll = sb.filter((b) => b.round_no === r);
+                  const rb = rbAll.filter((b) => b.third_place_flag !== 'Y');
+                  const thirdB = rbAll.filter((b) => b.third_place_flag === 'Y');
                   const remaining = rb.length;
                   const label = remaining === 1 && sb.filter((b) => b.round_no > r).length === 0 && s.stage_no === Math.max(...d.stages.map((x) => x.stage_no)) ? 'Final' : remaining === 2 && rb.every((b) => b.bye_flag !== 'Y') ? 'Semi Finals' : `Round ${r}`;
                   return (<div key={r} className="mb-3"><div className="text-sm font-medium text-slate-600">{label}</div>
-                    <table className="tbl"><tbody>{rb.map((b) => <BoutRow key={b.id} b={b} />)}</tbody></table></div>);
+                    <table className="tbl"><tbody>{rb.map((b) => <BoutRow key={b.id} b={b} />)}</tbody></table>
+                    {thirdB.length > 0 && <><div className="mt-2 text-sm font-medium text-slate-600" data-third-place>3rd place match</div><table className="tbl"><tbody>{thirdB.map((b) => <BoutRow key={b.id} b={b} />)}</tbody></table></>}</div>);
                 })}
               </div>
             );
