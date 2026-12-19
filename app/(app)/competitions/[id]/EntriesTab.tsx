@@ -9,6 +9,8 @@ import { CheckAll, ConfirmButton } from '@/components/client';
 import { registerStudents, registerTeam, withdrawEntries, registerGuests } from '../actions';
 import { guestsOf, guestEligible } from '@/lib/cmpGuests';
 import { can } from '@/lib/auth';
+import { competitionFees } from '@/lib/cmpFees';
+import { CompFeeRows } from './CompFeeRows';
 
 /** Competition › Entries: masters register their students (or teams) per category; withdrawing cancels unpaid fees. */
 export async function EntriesTab({ u, c, cat, back, q }: { u: SessionUser; c: Row; cat: string | null; back: string; q?: string | null }) {
@@ -74,6 +76,18 @@ export async function EntriesTab({ u, c, cat, back, q }: { u: SessionUser; c: Ro
         ) : <Empty>Nobody registered yet.</Empty>}
         {st.open && entries.length > 0 && <div className="mt-2"><ConfirmButton className="btn" message="Withdraw the ticked entries? Unpaid competition fees are cancelled.">Withdraw ticked</ConfirmButton></div>}
       </form>
+
+      {await (async () => {
+        // competition fees of this category: masters see (and mark) their own students' fees, organisers everyone's
+        const people = [...new Set([...entries.filter((e) => e.person_id).map((e) => String(e.person_id)),
+          ...(await sql`select m.person_id from cmp_entry_member m join cmp_entry e on e.id = m.entry_id where e.comp_category_id = ${k.id} and e.status_code <> 'WITHDRAWN'`).map((r) => String(r.person_id))])]
+          .filter((p) => all || mine.has(p));
+        const fees = await competitionFees(id, { personIds: people, description: `${c.name} – ${k.name}` });
+        if (!fees.length) return null;
+        const mayAct = can(u, 'CD_COMPETITION_ENTRY_PRV', 'WRITE') || can(u, 'CD_COMPETITION_PRV', 'WRITE');
+        return <div className="card overflow-x-auto" data-category-fees><h2 className="h2 mb-2">Competition fees – {k.name}{all ? '' : ' (your students)'}</h2>
+          <CompFeeRows compId={id} rows={fees} back={kb} act={mayAct} /></div>;
+      })()}
 
       {st.open && k.competition_type !== 'TEAM' && (
         <form action={registerStudents.bind(null, id, String(k.id))} className="card" data-register>

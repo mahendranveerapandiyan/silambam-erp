@@ -115,6 +115,7 @@ export default async function CompetitionSetup({ params, searchParams }: { param
         <Back to={back} />
         <Field label="Fee per participant (₹)" help="Empty or 0 = no fee. A category can have its own fee (step 3). In team events each member pays."><input name="fee_amount" type="number" min={0} step="0.01" defaultValue={c.fee_amount ?? ''} className="input" /></Field>
         <Field label="Fee due on" help="Default: 3 days before the competition"><input name="fee_due_date" type="date" defaultValue={c.fee_due_date ?? ''} className="input" /></Field>
+        <label className="flex items-center gap-2 text-sm sm:col-span-3"><input type="checkbox" name="fee_portal" value="Y" defaultChecked={c.fee_portal_flag !== 'N'} /> Show the competition fee to students and parents in their login (untick: only masters and the office see it – masters mark it paid or ask for an exception)</label>
         <p className="text-sm text-slate-500 sm:col-span-3">When a master registers a student, the fee (“Competition Fee”) is added to the student&apos;s fee page; withdrawing the student cancels it if it is not paid yet.</p>
         <StepButtons />
       </form>

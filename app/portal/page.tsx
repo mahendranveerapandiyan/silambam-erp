@@ -32,10 +32,14 @@ export default async function Portal({ searchParams }: { searchParams: SP }) {
     where person_id = ${id} and attendance_date >= ${a?.academic_year_id ? sql`(select start_date from academic_year where id = ${a.academic_year_id})` : sql`${today}::date - 365`} order by attendance_date desc`;
   const thisMonth = att.filter((r) => r.attendance_date.startsWith(month));
   const pct = (rows: any[]) => { const t = rows.filter((r) => r.tag !== 'EXCLUDE').length; return t ? Math.round((rows.filter((r) => r.tag === 'PRESENT').length + rows.filter((r) => r.tag === 'HALF').length / 2) / t * 100) : null; };
-  const demands = await sql`select * from fee_demand_v where person_id = ${id} and cancelled_flag = 'N' order by due_date`;
+  // competition fees are left out when the competition hides them from students / parents
+  const hidden = sql`(source_type = 'COMPETITION' and source_id in (select id from cmp_competition where fee_portal_flag = 'N'))`;
+  const demands = await sql`select * from fee_demand_v where person_id = ${id} and cancelled_flag = 'N' and not ${hidden} order by due_date`;
   const t = totals(demands);
   const overdue = demands.filter((d) => Number(d.balance_amount) > 0 && d.due_date <= monthEndISO(today)).reduce((x, d) => x + Number(d.balance_amount), 0);
-  const payments = await sql`select * from fee_payment where person_id = ${id} and status_code = 'ACTIVE' order by payment_date desc limit 20`;
+  const payments = await sql`select * from fee_payment p where person_id = ${id} and status_code = 'ACTIVE'
+    and not (exists (select 1 from fee_allocation fa where fa.payment_id = p.id) and not exists (select 1 from fee_allocation fa join fee_demand d on d.id = fa.demand_id where fa.payment_id = p.id and not ${hidden}))
+    order by payment_date desc limit 20`;
   const qrs = await paymentQrsFor(id, today);
   const exams = await sql`select c.*, e.name, e.exam_date, e.exam_type_code, e.status_code exam_status from exam_candidate c join exam e on e.id = c.exam_id where c.person_id = ${id} order by e.exam_date desc`;
   const vis = await visibility(exams.map((e) => String(e.id))); // results / marksheets released to students & parents

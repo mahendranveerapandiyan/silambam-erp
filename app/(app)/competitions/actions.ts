@@ -152,7 +152,7 @@ export async function saveCompFees(id: string, fd: FormData) {
     if (fee !== null && !(fee >= 0)) throw new Error('The fee must be 0 or more');
     const due = date(o.fee_due_date);
     if (due && due > c.start_date) throw new Error('The fee should be due before the competition starts');
-    await sql`update cmp_competition set fee_amount = ${fee}, fee_due_date = ${due}, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
+    await sql`update cmp_competition set fee_amount = ${fee}, fee_due_date = ${due}, fee_portal_flag = ${o.fee_portal === 'Y' ? 'Y' : 'N'}, last_updated_by = ${u.username}, last_update_date = now() where id = ${id}`;
     await reached(id, 6);
     return nextOrStay(fd, id, 5, fee ? `Fee ${money(fee)} per participant saved.` : 'No fee for this competition.');
   });

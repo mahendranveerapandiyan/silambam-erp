@@ -11,6 +11,7 @@ import { ConfirmButton } from '@/components/client';
 import { EntriesTab } from './EntriesTab';
 import { GuestFees } from './GuestFees';
 import { PointsTab } from './PointsTab';
+import { FeesTab } from './FeesTab';
 import { unpublishCompetition } from '../actions';
 
 const COLOR: Record<string, string> = { DRAFT: 'gray', PUBLISHED: 'green', IN_PROGRESS: 'blue', COMPLETED: 'purple', CANCELLED: 'red' };
@@ -31,7 +32,7 @@ export default async function Competition({ params, searchParams }: { params: Pr
       (select string_agg((select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = st.person_id order by effective_start_date desc limit 1) || case when st.role_code = 'INCHARGE' then ' (incharge)' else '' end, ', ' order by st.role_code, st.id)
         from cmp_arena_staff st where st.competition_arena_id = ca.id) staff
     from cmp_competition_arena ca join cmp_arena a on a.id = ca.arena_id where ca.competition_id = ${id} order by a.name`;
-  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results'], ['points', 'Points Table'], ...(organiser ? [['guests', 'Guest Fees'] as [string, string]] : [])];
+  const tabs: [string, string][] = [['overview', 'Overview'], ['entries', `Entries (${cats.reduce((t, k) => t + k.entries, 0)})`], ['day', 'Competition Day'], ['results', 'Results'], ['points', 'Points Table'], ...(organiser ? [['fees', 'Fees'] as [string, string], ['guests', 'Guest Fees'] as [string, string]] : [])];
   // progress of each category: the stage and round being played, bouts scored, skills evaluated
   const progress = tab === 'day' ? await sql`select cc.id,
       (select json_build_object('stage', b.stage_no, 'round', b.round_no) from cmp_bout b where b.comp_category_id = cc.id order by b.stage_no desc, b.round_no desc limit 1) last,
@@ -107,6 +108,7 @@ export default async function Competition({ params, searchParams }: { params: Pr
       )}
       {tab === 'entries' && <EntriesTab u={u} c={c} cat={s(sp.cat)} back={`/competitions/${id}?tab=entries`} q={s(sp.gq)} />}
       {tab === 'guests' && organiser && <GuestFees c={c} back={back} />}
+      {tab === 'fees' && organiser && <FeesTab c={c} status={s(sp.status)} cat={s(sp.cat)} />}
       {tab === 'points' && <PointsTab c={c} organiser={organiser} back={here(`/competitions/${id}`, { tab, team: s(sp.team) ?? undefined })} team={s(sp.team)} />}
     </div>
   );

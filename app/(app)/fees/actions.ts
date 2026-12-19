@@ -9,7 +9,7 @@ import { assertStudentAccess } from '@/lib/scope';
 import { assertFinanceOpen } from '@/lib/financeLock';
 import { generateStudentFees, recordPayment, addDemand, clearStudentFeeAmounts } from '@/lib/fees';
 import { submitRequest } from '@/lib/approvals';
-import { feeExceptionFacts } from '@/lib/approvalFacts';
+import { requestFeeException } from '@/lib/feeException';
 
 const FREQS = ['MONTHLY', 'BIMONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'ONE_TIME'];
 
@@ -300,31 +300,7 @@ export async function demandAction(demandId: string, fd: FormData) {
       case 'EXEMPT_FULL':
       case 'EXEMPT_PARTIAL': {
         const ex = o.op === 'EXEMPT_FULL' ? open : amt;
-        if (!(ex > 0)) throw new Error('Enter the exception amount');
-        if (ex > open + 0.001) throw new Error(`Exception exceeds the open balance (${open})`);
-        if (!o.reason_code) throw new Error('Exception reason is required');
-        // own exceptions of approvers apply at once; others go through the Fee Exception approval rule
-        const auto = can(u, 'CD_FEE_EXCEPTION_APPROVAL_PRV', 'WRITE');
-        let submitted: { id: string; status: string } | null = null;
-        await sql.begin(async (tx) => {
-          const [e] = await tx`insert into fee_exemption (demand_id, amount, reason_code, remarks, status_code, requested_by, decided_by, decided_at)
-            values (${demandId}, ${ex}, ${o.reason_code}, ${o.remarks}, ${auto ? 'APPROVED' : 'PENDING'}, ${u.username}, ${auto ? u.username : null}, ${auto ? new Date() : null}) returning id`;
-          if (auto) return;
-          const [st] = await tx`select a.assignment_number, (select trim(concat_ws(' ', first_name, last_name)) from person_f x where x.id = a.person_id order by effective_start_date desc limit 1) n
-            from assignment a where a.person_id = ${personId} and a.assignment_type = 'STUDENT'`;
-          submitted = await submitRequest(tx, u, {
-            process: 'FEE_EXCEPTION', refTable: 'fee_exemption', refId: String(e.id), payload: { personId },
-            facts: await feeExceptionFacts(d, ex, o.reason_code, personId, todayISO()),
-            title: `Fee exception ${ex.toFixed(2)} – ${st?.n ?? ''} (${st?.assignment_number ?? ''})`,
-            summary: `${d.description}${d.period_label ? ` ${d.period_label}` : ''} · reason ${o.reason_code}${o.remarks ? ` · ${o.remarks}` : ''}`,
-          });
-          // a "No approval required" rule matched: applied at once
-          if (!submitted) await tx`update fee_exemption set status_code = 'APPROVED', decided_by = ${u.username + ' (no approval required)'}, decided_at = now() where id = ${e.id}`;
-        });
-        if (auto) return { msg: 'The fee exception has been applied.' };
-        if (!submitted) return { msg: 'The fee exception has been applied – no approval is required for it.' };
-        const done = (submitted as { status: string }).status === 'APPROVED';
-        return { msg: done ? 'The fee exception has been applied (no approver was needed).' : 'The fee exception has been submitted for approval. Follow it under Approvals › My Requests.' };
+        return { msg: await requestFeeException(u, demandId, ex, o.reason_code ?? '', o.remarks) };
       }
       case 'CANCEL': {
         if (!can(u, 'CD_FEE_CANCEL_PRV', 'WRITE')) throw new Error('You do not have permission to cancel fee lines');
