@@ -3,10 +3,10 @@ import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
 import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill, skillMarks, refreshSkillScores } from '@/lib/cmpDay';
-import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig';
+import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel, fmtScore, SCORE_DISPLAYS } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Badge, Empty, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
-import { saveSlots, startFixtures, nextRound, finishStage, resetFixtures } from '../../../dayActions';
+import { setScoreDisplay, saveSlots, startFixtures, nextRound, finishStage, resetFixtures } from '../../../dayActions';
 import { can } from '@/lib/auth';
 
 const PLACE = ['', '🥇 1st', '🥈 2nd', '🥉 3rd'];
@@ -39,6 +39,7 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
   const shownSkills = skillMeta.filter((sk) => skillers.some((e) => !e.skills?.length || e.skills.includes(sk.key)));
   const marks = await skillMarks(d, skillers.map((e) => String(e.id)));
   const totalLabel = d.cfg?.skill_total === 'AVERAGE' ? 'Average' : 'Total';
+  const sd = (d.k.score_display ?? 'EXACT') as string; // exact (2 decimals) / rounded / rounded up
 
   const meth = (m: string[] | null) => (m?.length ? <div className="text-xs font-normal text-slate-500">{m.map((x) => skillMeta.find((s) => s.key === x)?.name ?? x).join(' + ')}</div> : null);
   const BoutRow = ({ b }: { b: (typeof bouts)[number] }) => (
@@ -64,6 +65,10 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
       <form action={saveSlots.bind(null, cc)} className="card mb-4" data-slots>
         <Back to={back} />
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="h2">Participants ({entries.length})</h2>
+          {skillers.length > 0 && <div className="flex items-center gap-1 text-sm" data-score-display><span className="text-slate-500">Scores:</span>
+            {SCORE_DISPLAYS.map(([k, l]) => scorer
+              ? <button key={k} formAction={setScoreDisplay.bind(null, cc, k)} formNoValidate className={`btn btn-sm ${sd === k ? 'btn-primary' : ''}`}>{l}</button>
+              : sd === k ? <span key={k} className="badge bg-gray-100">{l}</span> : null)}</div>}
           {scorer && !started && <button className="btn btn-primary">Save &amp; rearrange by slot</button>}</div>
         <table className="tbl"><thead><tr><th className="w-24">Slot</th>{d.k.bye === 'TOP_SEED' && <th className="w-20">Seed</th>}<th>Participant</th><th>Competes by</th>{skillers.length > 0 && <>{shownSkills.map((sk) => <th key={sk.key} className="text-right">{sk.name}<div className="text-[10px] font-normal normal-case text-slate-400">/ {sk.max_marks}</div></th>)}<th className="text-right">{totalLabel}</th><th /></>}<th>Status</th>{done && <th>Position</th>}</tr></thead>
           <tbody>{entries.map((e) => (
@@ -74,8 +79,8 @@ export default async function CategoryDay({ params, searchParams }: { params: Pr
               <td className="text-sm">{d.process === 'OPTION' ? <span className="text-slate-500">chosen in the arena, at each bout</span> : [fights(d, e) && 'Sparring', showsSkill(d, e) && (e.skills?.length ? e.skills.map((s: string) => skillMeta.find((x) => x.key === s)?.name ?? s).join(', ') : 'Skills')].filter(Boolean).join(' + ')}</td>
               {skillers.length > 0 && <>
                 {shownSkills.map((sk) => { const takes = showsSkill(d, e) && (!e.skills?.length || e.skills.includes(sk.key)); const m = marks.get(String(e.id))?.[sk.key];
-                  return <td key={sk.key} className="text-right tabular-nums" data-skill-mark={sk.name}>{!takes ? <span className="text-slate-300">·</span> : m === null || m === undefined ? <span className="text-slate-400">—</span> : m}</td>; })}
-                <td className="text-right tabular-nums" data-skill-total>{showsSkill(d, e) && (e.skill_score !== null ? <b>{Number(e.skill_score)}</b> : <span className="text-slate-400">—</span>)}</td>
+                  return <td key={sk.key} className="text-right tabular-nums" data-skill-mark={sk.name}>{!takes ? <span className="text-slate-300">·</span> : m === null || m === undefined ? <span className="text-slate-400">—</span> : fmtScore(m, sd)}</td>; })}
+                <td className="text-right tabular-nums" data-skill-total>{showsSkill(d, e) && (e.skill_score !== null ? <b>{fmtScore(e.skill_score, sd)}</b> : <span className="text-slate-400">—</span>)}</td>
                 <td>{showsSkill(d, e) && scorer && <Link className="link text-sm" href={`/competitions/${id}/skill/${e.id}`}>{e.skill_done_flag === 'Y' ? 'edit' : 'evaluate'}</Link>}</td>
               </>}
               <td><Badge color={e.status_code === 'REGISTERED' ? 'green' : e.status_code === 'DISQUALIFIED' ? 'red' : 'gray'}>{e.status_code === 'REGISTERED' ? (done ? 'Finished' : 'In') : e.status_code}</Badge></td>

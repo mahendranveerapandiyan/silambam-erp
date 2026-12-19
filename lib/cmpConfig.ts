@@ -171,3 +171,14 @@ export function sideTotal(rows: SideScore[], carry = 0) {
 
 export const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 export const parseTime = (v: string) => { const m = /^(\d+):(\d{1,2})$/.exec(v.trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : Number(v) * 60 || 0; };
+
+/** Score display of a category: EXACT = 2 decimals (18.20), ROUND = nearest whole number (18.5 → 19), UP = next whole number (18.2 → 19). */
+export type ScoreDisplay = 'EXACT' | 'ROUND' | 'UP';
+export const SCORE_DISPLAYS: [ScoreDisplay, string][] = [['EXACT', 'Exact (2 decimals)'], ['ROUND', 'Rounded'], ['UP', 'Rounded up']];
+export function fmtScore(v: number | string | null | undefined, mode: string | null | undefined = 'EXACT') {
+  if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '';
+  const n = Number(v);
+  if (mode === 'ROUND') return String(Math.round(n + 1e-9));
+  if (mode === 'UP') return String(Math.ceil(n - 1e-9));
+  return n.toFixed(2);
+}

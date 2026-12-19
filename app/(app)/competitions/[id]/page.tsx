@@ -5,7 +5,7 @@ import { requirePriv, can } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { fmtDate, money } from '@/lib/util';
 import { loadCompetition, compCategories } from '@/lib/cmpCompetition';
-import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig';
+import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel, fmtScore } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Badge, Tabs, type SP, s, here } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';
 import { EntriesTab } from './EntriesTab';
@@ -102,7 +102,7 @@ export default async function Competition({ params, searchParams }: { params: Pr
         <div className="grid gap-4 md:grid-cols-2" data-results>
           {cats.map((k) => { const rs = results.filter((r) => String(r.comp_category_id) === String(k.id)); return (
             <div key={k.id} className="card"><h2 className="h2 mb-2">{k.name} {k.status_code !== 'COMPLETED' && <Badge color="gray">not finished</Badge>}</h2>
-              {rs.length ? <table className="tbl"><tbody>{rs.map((r, i) => <tr key={i}><td className="w-24 font-semibold">{['', '🥇 1st', '🥈 2nd', '🥉 3rd'][r.final_position] ?? `${r.final_position}th`}</td><td>{r.name}</td><td className="text-sm text-slate-500">{r.skill_score !== null ? `skill ${Number(r.skill_score)}` : ''}</td></tr>)}</tbody></table>
+              {rs.length ? <table className="tbl"><tbody>{rs.map((r, i) => <tr key={i}><td className="w-24 font-semibold">{['', '🥇 1st', '🥈 2nd', '🥉 3rd'][r.final_position] ?? `${r.final_position}th`}</td><td>{r.name}</td><td className="text-sm text-slate-500">{r.skill_score !== null ? `skill ${fmtScore(r.skill_score, k.score_display)}` : ''}</td></tr>)}</tbody></table>
                 : <p className="text-sm text-slate-500">No results yet.</p>}</div>); })}
         </div>
       )}

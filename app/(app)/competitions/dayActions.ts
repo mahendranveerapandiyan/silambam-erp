@@ -302,3 +302,14 @@ function optionSkills(d: Day, fd: FormData, o: Record<string, string | null>) {
   }
   return out;
 }
+
+/** How the skill scores of a category are shown: exact (2 decimals), rounded, or rounded up (display only – ranking uses the exact scores). */
+export async function setScoreDisplay(ccId: string, mode: string, fd: FormData) {
+  const u = await requireUser();
+  await act(backOf(fd, '/competitions'), async () => {
+    const d = await load(u, ccId);
+    if (!['EXACT', 'ROUND', 'UP'].includes(mode)) throw new Error('Choose how to show the scores');
+    await sql`update cmp_comp_category set score_display = ${mode} where id = ${ccId}`;
+    return { to: dayUrl(d), msg: mode === 'EXACT' ? 'Scores are shown with 2 decimals.' : mode === 'ROUND' ? 'Scores are shown rounded to whole numbers.' : 'Scores are shown rounded up to the next whole number.' };
+  });
+}
