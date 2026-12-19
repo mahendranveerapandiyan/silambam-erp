@@ -5,6 +5,28 @@ Everything (students, staff, fees, receipts, photos, logos, competitions, exams)
 
 ---
 
+## Quickest way: one file with the application and your data
+
+In the Codespace:
+
+```bash
+git pull
+npm run bundle
+```
+
+This makes `backups/campus-day-bundle-YYYYMMDD-HHMM.tar.gz` – the current application **plus all your data** plus an installer.
+Download it (Explorer › backups › right-click › Download), copy it to the server and run:
+
+```bash
+tar xzf campus-day-bundle-YYYYMMDD-HHMM.tar.gz
+cd campus-day
+sudo bash install.sh erp.school.lan          # add --http for plain http, or use the server IP instead of a name
+```
+
+Then do step 3 below (the local domain). The sections below explain the same thing step by step.
+
+---
+
 ## 1. Export your data (in the Codespace you use today)
 
 ```bash
