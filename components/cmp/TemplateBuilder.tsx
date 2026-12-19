@@ -51,7 +51,8 @@ export function TemplateBuilder({ process, initial, tieBreaks }: { process: stri
                 <label className="text-sm">Marked out of<Num v={s.max_marks} step={0.5} min={0} on={(v) => setSkill(i, { max_marks: v })} /></label>
                 <button type="button" className="btn btn-sm self-end text-red-700" onClick={() => setC((x) => ({ ...x, skills: x.skills.filter((_, j) => j !== i) }))}>Remove skill</button>
               </div>
-              <table className="tbl mt-2"><thead><tr><th>Section</th><th>Input</th><th>Min</th><th>Max</th><th>List of values (label=value; …)</th><th>Weight %</th><th /></tr></thead>
+              <p className="mt-2 text-xs text-slate-500">Each section is scored out of {s.max_marks}; the skill’s mark = sum of (score × weight %), e.g. (0×10%) + (5×30%) + (5×30%) + (5×30%) = 4.5. Keep the Max at {s.max_marks} or below.</p>
+              <table className="tbl mt-1"><thead><tr><th>Section</th><th>Input</th><th>Min</th><th>Max</th><th>List of values (label=value; …)</th><th>Weight %</th><th /></tr></thead>
                 <tbody>{s.sections.map((x, k) => (
                   <tr key={x.key}>
                     <td><input className="input !py-1" value={x.name} onChange={(e) => setSec(i, k, { name: e.target.value })} /></td>

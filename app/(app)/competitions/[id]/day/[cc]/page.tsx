@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { assertCompetitionAccess } from '@/lib/cmpCompetition';
 import { notFound } from 'next/navigation';
 import { requirePriv } from '@/lib/auth';
-import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill, skillMarks } from '@/lib/cmpDay';
+import { categoryDay, canScore, entriesOf, boutsOf, stageEntrants, standings, nextRoundEntrants, stageTarget, fights, showsSkill, skillMarks, refreshSkillScores } from '@/lib/cmpDay';
 import { BYE_SYSTEMS, DRAW_METHODS, label3, processLabel } from '@/lib/cmpConfig';
 import { PageHeader, Flash, Back, Badge, Empty, type SP } from '@/components/ui';
 import { ConfirmButton } from '@/components/client';

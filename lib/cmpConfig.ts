@@ -108,6 +108,9 @@ export function configProblems(c: TemplateConfig, process: string) {
       for (const x of s.sections) {
         if (x.input === 'RANGE' && !(x.max > x.min)) p.push(`${s.name} › ${x.name}: the maximum must be above the minimum`);
         if (x.input === 'LOV' && x.values.length < 2) p.push(`${s.name} › ${x.name}: a list of values needs at least two values`);
+        // scores are on the skill's scale: (score × weight %) summed gives the mark out of the skill's marks
+        if (x.input === 'RANGE' && x.max > s.max_marks) p.push(`${s.name} › ${x.name}: the maximum score (${x.max}) cannot be above the skill's marks (${s.max_marks}) – scores are given out of ${s.max_marks}`);
+        if (x.input === 'LOV' && x.values.some((v) => v.value > s.max_marks)) p.push(`${s.name} › ${x.name}: a value is above the skill's marks (${s.max_marks})`);
       }
       if (s.sections.reduce((t, x) => t + x.weight, 0) <= 0) p.push(`${s.name}: give the sections a weight`);
       if (s.negative.enabled && s.negative.max < s.negative.min) p.push(`${s.name}: maximum negative marks below the minimum`);
@@ -123,10 +126,11 @@ export function configProblems(c: TemplateConfig, process: string) {
 /* ---------------------------------------------------------------- scoring */
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
-const sectionMax = (x: Section) => (x.input === 'LOV' ? Math.max(...x.values.map((v) => v.value), 0) : x.max);
-const sectionMin = (x: Section) => (x.input === 'LOV' ? Math.min(...x.values.map((v) => v.value), 0) : x.min);
 
-/** A skill's mark (out of max_marks) from its section scores (weighted like the exam templates) minus negative marks. */
+/**
+ * A skill's mark: the weighted sum of the section scores – each score (entered on the skill's scale, e.g. out of 10)
+ * × its weight % – e.g. (0×10%) + (5×30%) + (5×30%) + (5×30%) = 4.5 out of 10; kept within 0 … max marks, minus negative marks.
+ */
 export function skillMark(s: Skill, scores: Record<string, number | null | undefined>, negative: number | null | undefined) {
   const tw = s.sections.reduce((t, x) => t + x.weight, 0);
   if (!tw) return null;
@@ -134,11 +138,17 @@ export function skillMark(s: Skill, scores: Record<string, number | null | undef
   for (const x of s.sections) {
     const v = scores[x.key];
     if (v === null || v === undefined || Number.isNaN(v)) return null;
-    const lo = sectionMin(x), hi = sectionMax(x);
-    sum += x.weight * (hi > lo ? (v - lo) / (hi - lo) : 0);
+    sum += v * x.weight;
   }
-  return r2((sum / tw) * s.max_marks - (s.negative.enabled ? Number(negative ?? 0) : 0));
+  const mark = Math.max(0, Math.min(s.max_marks, sum / tw));
+  return r2(mark - (s.negative.enabled ? Number(negative ?? 0) : 0));
 }
+
+/** A section's share of the mark for a score (score × weight %). */
+export const sectionMark = (s: Skill, x: Section, v: number | null | undefined) => {
+  const tw = s.sections.reduce((t, y) => t + y.weight, 0);
+  return v === null || v === undefined || Number.isNaN(v) || !tw ? null : r2((v * x.weight) / tw);
+};
 
 /** A participant's skill score from the marks of the skills they showed: their sum (usual) or their average. */
 export function skillTotal(c: Pick<TemplateConfig, 'skill_total'>, marks: number[]) {

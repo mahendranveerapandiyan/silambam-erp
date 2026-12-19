@@ -2,7 +2,7 @@ import 'server-only';
 import { sql, type Row } from './db';
 import { can, type SessionUser } from './auth';
 import { proposeBye, pairRound } from './tournament';
-import { sanitizeConfig, skillMark, carriesSkill, type TemplateConfig } from './cmpConfig';
+import { sanitizeConfig, skillMark, skillTotal, carriesSkill, type TemplateConfig } from './cmpConfig';
 
 /*
  * Competition day for one category: stages (from the tournament type), entrants of each stage in order,
@@ -258,4 +258,20 @@ export async function skillMarks(d: Day, entryIds: string[]) {
     out.set(id, m);
   }
   return out;
+}
+
+/** Stored skill scores worked out again with the current scoring (after a change to how a skill's mark is calculated). */
+export async function refreshSkillScores(d: Day) {
+  if (!d.cfg || d.k.status_code === 'COMPLETED') return;
+  const ents = await sql`select id, skills, skill_score from cmp_entry where comp_category_id = ${d.k.id} and skill_done_flag = 'Y' and status_code <> 'WITHDRAWN'`;
+  if (!ents.length) return;
+  const marks = await skillMarks(d, ents.map((e) => String(e.id)));
+  for (const e of ents) {
+    const m = marks.get(String(e.id)) ?? {};
+    const keys = d.cfg.skills.filter((s) => !e.skills?.length || e.skills.includes(s.key)).map((s) => s.key);
+    const vals = keys.map((k) => m[k]);
+    if (vals.some((v) => v === null || v === undefined)) continue;
+    const total = skillTotal(d.cfg, vals as number[]);
+    if (total !== null && Number(e.skill_score) !== total) await sql`update cmp_entry set skill_score = ${total} where id = ${e.id}`;
+  }
 }
