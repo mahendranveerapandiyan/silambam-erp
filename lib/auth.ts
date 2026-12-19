@@ -34,7 +34,7 @@ export async function createSession(userId: string) {
     .setIssuedAt()
     .setExpirationTime('12h')
     .sign(secret());
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600 });
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : process.env.NODE_ENV === 'production', maxAge: 12 * 3600 });
 }
 
 export async function destroySession() {

@@ -8,3 +8,7 @@ deploy/.env
 deploy/backups/
 .next-dev
 .app-*.pid
+
+# database copies hold personal data – never commit them
+backups/
+*.dump

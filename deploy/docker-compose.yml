@@ -14,6 +14,7 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:?DOMAIN missing in deploy/.env}
+      CADDY_TLS: ${CADDY_TLS:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -27,6 +28,7 @@ services:
       DATABASE_URL: postgres://silambam:${DB_PASSWORD}@db:5432/silambam
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET missing in deploy/.env}
       TZ: ${TZ:-Asia/Kolkata}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       # keep Node's memory small and predictable on 1 GB servers
       NODE_OPTIONS: --max-old-space-size=256
     mem_limit: 512m

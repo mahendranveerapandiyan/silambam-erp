@@ -1,5 +1,7 @@
 # caMpus dAy – going live (low-cost deployment) (≈ ₹0–900 / month)
 
+> Hosting on a server inside the school with a local domain, and moving your existing data: see **LOCAL_HOSTING.md**.
+
 Everything runs on **one small Linux server**: the app, PostgreSQL, automatic HTTPS and nightly backups.
 Measured: the app uses ~130 MB RAM, so a **1 GB** server is enough for 5 branches / ~1,000 students / 500 staff.
 

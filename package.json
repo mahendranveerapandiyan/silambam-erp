@@ -10,7 +10,8 @@
     "db:seed": "node scripts/seed.mjs",
     "db:reset": "node scripts/migrate.mjs --reset && node scripts/seed.mjs --demo",
     "db:clean": "node scripts/clean.mjs",
-    "up": "node scripts/up.mjs"
+    "up": "node scripts/up.mjs",
+    "db:export": "node scripts/export-data.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

@@ -5,3 +5,5 @@ node_modules
 deploy/.env
 deploy/backups
 .next-dev
+backups
+*.dump
